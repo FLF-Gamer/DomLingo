@@ -190,7 +190,7 @@ Popup 或右键菜单发起翻译时先向当前 Tab 发送 `PING`。如果没�
 ### 5.2 右键快捷翻译
 
 - 扩展安装或更新时移除旧的整页与选区菜单，只创建一个固定 ID 的快捷入口；
-- 菜单标题为“DomLingo：AI 翻译”，使用 `all` 上下文，支持 HTTP/HTTPS 文档和本地 PDF；具体模式与操作步骤放在 README 图文说明中；
+- 菜单标题为“DomLingo：AI 翻译”，使用 `all` 上下文，支持 HTTP/HTTPS 文档和本地 PDF；操作步骤见[网页翻译指南](guides/web-translation.md)和[PDF 选区翻译指南](guides/pdf-translation.md)；
 - Chrome 会将同一扩展同时可见的多项菜单自动折叠，因此不同时创建两个模式入口，也不添加停止、重试或恢复子菜单；参见 [Chrome contextMenus 文档](https://developer.chrome.com/docs/extensions/reference/api/contextMenus)；
 - `onClicked` 中非空 `selectionText` 走 `START_SELECTION_TRANSLATION`，不存在或为空字符串时走 `START_TRANSLATION`；仅空白字符的选区、可编辑控件和子 frame 选区不降级为全文翻译；
 - 两种模式都复用现有配置校验、权限检查、Content Script 注入和会话启动流程；
