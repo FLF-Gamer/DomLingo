@@ -1,18 +1,20 @@
-# DomLingo（原页译）
+# DomLingo 原页译 · Chrome AI 翻译插件
 
 <img src="public/icons/icon-128.png" width="72" height="72" alt="DomLingo 图标" />
 
 [![CI](https://github.com/FLF-Gamer/DomLingo/actions/workflows/ci.yml/badge.svg)](https://github.com/FLF-Gamer/DomLingo/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-alpha-orange.svg)
+[![版本](https://img.shields.io/badge/版本-v0.1.0--alpha.2-orange)](https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.2)
 
-DomLingo 是一个 Chrome 网页翻译扩展。它使用你自己的大模型 API，把英文网页正文原位翻译成简体中文，同时尽量保持页面的 DOM 结构、样式、链接和交互不变。
+**用自己配置的大模型，翻译英文网页和 PDF 中需要阅读的内容。**
 
-无需注册 DomLingo 账号，也没有 DomLingo 中转服务器。你只需要准备一个 OpenAI-compatible 模型服务，或者在本机运行 Ollama。
+DomLingo（原页译）是一款开源 AI 翻译软件，以 Chrome 插件形式使用。它支持网页整页翻译、选区翻译和 PDF 选区翻译，适合阅读英文文章、技术文档和论文。
 
-> 当前项目处于 Alpha 阶段，尚未发布到 Chrome Web Store。M2 静态正文翻译闭环已经完成，动态新增内容和翻译缓存将在后续版本实现。
+配置自己的 DeepSeek、OpenAI、OpenRouter、硅基流动、Ollama 或其他兼容模型服务后即可使用。网页译文直接显示在原来的位置，尽量保留排版、链接、代码和交互；PDF 译文显示在侧栏或选区旁边，不改写原文件。
 
-> **两种翻译模式：** 配置模型后，右键选择“DomLingo：AI 翻译”。不选中文字时翻译整页正文；先选中文字时，只翻译选中的部分。无需进入子菜单或切换设置。
+**[下载 Chrome 扩展](https://github.com/FLF-Gamer/DomLingo/releases/download/v0.1.0-alpha.2/domlingo-chrome-unpacked-0.1.0-alpha.2.zip)** · [安装说明](#安装) · [配置模型](#配置模型) · [网页翻译](#翻译网页) · [PDF 翻译](#pdf-选区翻译) · [问题反馈](https://github.com/FLF-Gamer/DomLingo/issues)
+
+> 当前为 Alpha 版本，需下载后手动安装。插件免费开源，不提供公共 API Key；模型调用费用由所选服务商决定，也可连接本机 Ollama。PDF 目前支持选区翻译，不支持扫描件 OCR 或导出翻译版 PDF。
 
 ## 效果演示
 
@@ -24,23 +26,24 @@ DomLingo 是一个 Chrome 网页翻译扩展。它使用你自己的大模型 AP
 
 ## 主要功能
 
-- 用户主动点击后才翻译当前页面；
-- 只识别和翻译正文，跳过导航栏、侧边栏、页脚、广告和代码控件；
-- 支持 DeepSeek、OpenRouter、OpenAI、硅基流动、Ollama 和自定义 OpenAI-compatible 服务；
-- 自动探测 JSON Schema、JSON Mode 或普通 Prompt 兼容模式；
-- 并行翻译独立语义块，完成的段落立即原位显示，不被较慢的前置批次阻塞；
-- 右键只保留一个“DomLingo：AI 翻译”入口，点击一次即可开始；
-- 支持先选中一句话或几段正文再右键翻译，只发送并替换选中的文字；
-- 支持在当前 PDF 中选中文字并右键翻译，译文显示在浏览器侧栏，不覆盖原文；
-- 支持停止翻译、重试失败内容和精确恢复原文；
-- 关闭插件弹窗后继续翻译，刷新、关闭标签页或同标签页导航时停止旧会话；
-- API Key 使用本机设备密钥加密保存，模型 API 域名按需授权。
+| 你想做什么 | DomLingo 怎么用 |
+| --- | --- |
+| 阅读一整篇英文文章或技术文档 | 不选中文字，右键翻译网页正文，中文显示在原位置；导航、侧边栏、页脚、广告和代码控件会跳过。 |
+| 长文章里只看不懂一句或几段 | 选中文字后右键翻译，只发送和替换选中的内容，其他部分保持原样。 |
+| 阅读 PDF 论文，查一段英文的意思 | 在 Chrome 自带的 PDF 阅读器中选中文字，右键翻译，侧栏显示中文，原文留着对照。 |
+| 用矩形框选 PDF 中的一块内容 | 在插件的 PDF 框选阅读器中打开文件，拖出选区；译文放在选区旁边，空间不足时显示在下方面板。 |
+
+网页的整页翻译和选区翻译共用一个右键入口“DomLingo：AI 翻译”，无需进入子菜单或切换设置。只有主动发起翻译才会发送相应内容。
+
+网页翻译会并行处理独立段落，完成后逐段显示；可随时停止、重试失败内容或恢复原文。关闭插件弹窗不影响网页翻译继续运行，刷新、关闭标签页或同标签页导航时会停止旧任务。
+
+API Key 使用本机设备密钥加密保存，模型 API 域名按需授权。正文直接发送给你配置的模型服务，不需要注册 DomLingo 账号，也不经过 DomLingo 中转服务器。详见[隐私与安全](#隐私与安全)。
 
 ## 安装
 
 ### GitHub Releases
 
-当前开发者预览版为 [v0.1.0-alpha.2](https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.2)，包含网页整页与选区翻译、PDF 选区翻译和独立 PDF 框选阅读器。
+当前版本为 [v0.1.0-alpha.2](https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.2)。使用 PDF 侧栏翻译需要 Chrome 116 或更新版本。
 
 下载 [domlingo-chrome-unpacked-0.1.0-alpha.2.zip](https://github.com/FLF-Gamer/DomLingo/releases/download/v0.1.0-alpha.2/domlingo-chrome-unpacked-0.1.0-alpha.2.zip)，或在 [GitHub Releases](https://github.com/FLF-Gamer/DomLingo/releases) 中查看其他版本：
 
@@ -50,9 +53,14 @@ DomLingo 是一个 Chrome 网页翻译扩展。它使用你自己的大模型 AP
 4. 点击“加载已解压的扩展程序”；
 5. 选择解压后的扩展目录。
 
-可使用 Release 随附的 `SHA256SUMS` 校验 ZIP。GitHub 开发者版本不会自动更新；更新时，将新版文件解压到原来加载的扩展目录，再在扩展管理页点击“重新加载”，无需先卸载扩展。Chrome Web Store 版本将在项目稳定后提供。
+可使用 Release 随附的 `SHA256SUMS` 校验 ZIP。GitHub 下载版不会自动更新；更新时，将新版文件解压到原来加载的扩展目录，再在扩展管理页点击“重新加载”，无需先卸载扩展。
+
+安装后先[配置模型](#配置模型)，然后打开英文网页，右键选择“DomLingo：AI 翻译”。只想翻译一段时，请先选中文字；在 PDF 中也需要先选择文字。
 
 ### 从源码安装最新开发版本
+
+<details>
+<summary>展开源码安装步骤（Node.js 22+、pnpm 11）</summary>
 
 如果希望体验尚未发布的最新代码，可以从源码构建：
 
@@ -79,7 +87,11 @@ DomLingo/.output/chrome-mv3/
 
 macOS 默认隐藏 `.output` 文件夹。在选择目录的窗口按 `Command + Shift + .` 可显示隐藏文件；也可以按 `Command + Shift + G`，输入该目录的完整路径。
 
+</details>
+
 ## 配置模型
+
+支持 DeepSeek、OpenAI、OpenRouter、硅基流动、Ollama，以及自定义 OpenAI-compatible 模型服务。插件不绑定某一家模型，也不附带模型额度。
 
 1. 点击 Chrome 工具栏中的 DomLingo 图标；
 2. 点击“打开设置”；
@@ -93,7 +105,7 @@ macOS 默认隐藏 `.output` 文件夹。在选择目录的窗口按 `Command + 
 
 上图为实际设置界面，API Key 为空。模型名称请以服务商提供的可用模型为准。
 
-测试成功后，设置页会显示探测到的结构化输出模式。预设只负责填写常用地址和示例字段，不提供公共 API Key；模型调用费用和数据处理规则由你选择的服务商决定。
+插件会自动探测 JSON Schema、JSON Mode 或普通 Prompt 兼容模式，测试成功后在设置页显示结果。预设只负责填写常用地址和示例字段，不提供公共 API Key；模型调用费用和数据处理规则由你选择的服务商决定。
 
 远程模型服务必须使用 HTTPS。本机 Ollama 可以使用 `http://localhost` 或 `http://127.0.0.1`。
 
@@ -160,7 +172,9 @@ DomLingo 有两种翻译模式，共用同一个右键入口：**整页翻译**�
 
 ## PDF 选区翻译
 
-从 `v0.1.0-alpha.2` 起支持 PDF 选区翻译。
+阅读英文论文或其他带文字层的 PDF 时，可以只翻译当前需要看的段落。PDF 原文保持不变，译文单独显示；不需要翻译整份文件。
+
+### 在 Chrome 自带的 PDF 阅读器中翻译
 
 在 Chrome 自带的 PDF 阅读器中直接使用（Chrome 116 或更新版本）：
 
@@ -173,6 +187,8 @@ DomLingo 有两种翻译模式，共用同一个右键入口：**整页翻译**�
 
 选中文字与译文仅暂存在本次浏览器会话中，不同步、不保存为阅读历史。刷新、导航或关闭 PDF 标签页后清除；关闭侧栏或切换标签页会停止尚未完成的翻译。侧栏跟随当前标签页，不显示其他 PDF 的选区。
 
+### 在 PDF 框选阅读器中翻译
+
 如需矩形框选，可主动点击插件弹窗中的“打开 PDF 框选阅读器”，再选择本地文件或输入 HTTPS PDF 链接。在线文件会按需申请来源网站权限。在阅读页拖出矩形后翻译框内文字，译文卡片放在选区旁边，空间不足时移至独立下方面板；按 Esc 可关闭卡片。
 
 ![PDF 框选翻译，译文显示在选区旁边](docs/images/pdf-region-translation.png)
@@ -180,6 +196,8 @@ DomLingo 有两种翻译模式，共用同一个右键入口：**整页翻译**�
 上图使用本地示例 PDF 和固定演示译文，仅展示选区与界面，不代表模型翻译质量或速度。
 
 支持翻页和缩放。重新框选、翻页或切换文件会取消旧的翻译任务。PDF 本身不会被改写，也不会生成翻译后的 PDF 文件。
+
+### 支持的 PDF 文件
 
 仅选中的文字会发送给你配置的模型，不上传整个 PDF 文件。原生阅读器选区翻译不重新下载文件，适用于可选中文字的 PDF。独立框选阅读器在本地解析文件，支持 50 MB 以内、带文字层的 PDF；需要登录或临时授权的在线链接可先下载，再选择本地文件；加密文件需要先解锁。扫描件和图片文字暂不支持 OCR。
 
@@ -217,6 +235,18 @@ DomLingo 有两种翻译模式，共用同一个右键入口：**整页翻译**�
 使用第三方模型前，请同时阅读该服务商的隐私政策和数据保留规则。
 
 ## 常见问题
+
+### DomLingo 免费吗？需要注册账号吗？
+
+插件免费开源，无需注册 DomLingo 账号。配置自己的模型服务后即可使用，不需要购买 DomLingo 会员。第三方模型 API 可能按用量收费，具体以服务商为准；使用本机 Ollama 需要自行运行模型。
+
+### 可以只翻译选中的文字，不翻译整页吗？
+
+可以。在网页中先选中文字，再右键选择“DomLingo：AI 翻译”，只翻译选中的内容。取消选择后再次右键翻译，则翻译整页正文。PDF 中必须先选择文字或框选区域，不会自动翻译整份文件。
+
+### PDF 翻译能保留排版并导出文件吗？
+
+DomLingo 不改写 PDF，所以原文件的排版保持不变；译文显示在侧栏或选区旁边。目前不支持生成或导出保留排版的翻译版 PDF，也不支持扫描件 OCR。
 
 ### 为什么“翻译当前页面”不可用？
 
@@ -257,7 +287,6 @@ pnpm check
 
 - [产品需求文档（PRD）](docs/product-requirements.md)
 - [技术设计文档（TDD）](docs/technical-design.md)
-- [项目状态与开发路线图](docs/development-roadmap.md)
 - [更新记录](CHANGELOG.md)
 
 ## 开源协议
