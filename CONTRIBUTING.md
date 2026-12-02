@@ -2,6 +2,17 @@
 
 感谢你参与 DomLingo。项目采用 GitHub Flow：`main` 始终保持可构建和可发布，所有改动都在短生命周期分支中完成，并通过 Pull Request 合并。
 
+## 本地开发
+
+项目使用 TypeScript、React、WXT 和 Chrome Manifest V3。准备 Node.js 22 或更高版本和 pnpm 11；克隆仓库、构建并在 Chrome 中加载的步骤见[从源码安装](docs/guides/getting-started.md#从源码安装)。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+运行 `pnpm check` 可执行完整质量检查。需要更新使用指南的设置页和网页翻译结果图时，运行 `pnpm docs:screenshots`。脚本使用本地示例与固定演示响应，不读取个人浏览器资料，也不调用真实模型；原生右键菜单截图和隐私要求见[文档配图说明](docs/images/README.md)。
+
 ## 1. 开始之前
 
 1. 阅读[产品需求文档](docs/product-requirements.md)、[技术设计文档](docs/technical-design.md)和[开发路线图](docs/development-roadmap.md)。

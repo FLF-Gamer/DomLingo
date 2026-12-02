@@ -1,4 +1,4 @@
-# README 配图说明
+# 文档配图说明
 
 ## 图像来源
 
@@ -11,7 +11,7 @@
 
 ## 官网演示动图
 
-README 的“效果演示”直接引用本目录的 `claude-code-selection-demo.gif`，无需外部视频平台或图床。
+[首页的效果演示](../../README.md#效果演示)直接引用本目录的 `claude-code-selection-demo.gif`。其他配图分别用于[安装与模型配置](../guides/getting-started.md)、[网页翻译](../guides/web-translation.md)和[PDF 选区翻译](../guides/pdf-translation.md)。
 
 更新动图时，使用公开网页，保留清晰的选区高亮、真实右键入口和翻译结果。若剪辑等待过程，应在 README 中保留说明，不将演示时长当作固定翻译速度。导出后检查完整循环，确认画面没有账号、浏览器顶部或模型密钥。
 
