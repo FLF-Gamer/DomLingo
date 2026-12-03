@@ -1,14 +1,8 @@
 # DomLingo 图标
 
-`domlingo-icon.png` 为内置图像生成工具制作的透明背景源图。设计使用与现有界面一致的靛蓝色、页面形状的字母 D 和双向翻译箭头。
+`domlingo-icon.png` 是图标源图。深靛蓝色圆角方块上，左上和右下的浅紫色角标框住白色「文」字，表示在原文位置翻译。圆角以外为透明背景。
 
-生产资源位于 `public/icons/`，包括 `16 × 16`、`32 × 32`、`48 × 48` 和 `128 × 128` PNG。Chrome Manifest 的 `icons` 和 `action.default_icon` 显式引用这些资源；弹窗与设置页也使用同一图标。
-
-## 生成提示词
-
-```text
-Use case: logo-brand. Asset type: final production Chrome extension icon for DomLingo (原页译), an English-to-Chinese in-place webpage translator. Create a single original flat app icon, not a sheet of alternatives or a mockup. Design: one bold white capital D shaped subtly like an open page, with a small simple translation exchange cue cut into the counter; crisp, balanced, immediately recognizable at 16px. Use the app's existing indigo color #4f46e5 for a rounded-square tile, white for the main mark, with at most one small light-indigo accent. Centered, square canvas, tile occupies around 88 percent of canvas, generous safe padding for Chrome toolbar rendering. Actual transparent background outside the rounded-square tile. No tiny text, no full brand name, no tagline, no extra badges, no browser/device frames, no shadows, no gradients, no 3D, no texture, no watermark. Keep the geometry clean and the silhouette extremely simple for 16/32/48/128px PNG export.
-```
+`public/icons/` 提供 `16 × 16`、`32 × 32`、`48 × 48` 和 `128 × 128` 四种尺寸的 PNG。Chrome 工具栏、扩展管理页、弹窗、设置页标签和 PDF 翻译界面使用同一套图标。
 
 ## 导出尺寸
 

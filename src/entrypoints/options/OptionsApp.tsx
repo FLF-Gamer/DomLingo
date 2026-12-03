@@ -24,6 +24,10 @@ import {
   type SyncedSettings,
 } from '../../storage/settings-store';
 import { setSessionApiKey } from '../../storage/session-secret-store';
+import {
+  normalizeTranslationConcurrency,
+  TRANSLATION_CONCURRENCY,
+} from '../../translation/concurrency';
 
 type FormStatus =
   | { tone: 'idle'; message: string }
@@ -316,19 +320,34 @@ export function OptionsApp() {
             <span>并发请求数</span>
             <input
               type="number"
-              min={1}
-              max={3}
+              min={TRANSLATION_CONCURRENCY.min}
               step={1}
               value={settings.concurrency}
               disabled={loading}
               onChange={(event) =>
                 updateField(
                   'concurrency',
-                  Math.max(1, Math.min(3, Math.floor(Number(event.target.value) || 1))),
+                  normalizeTranslationConcurrency(
+                    event.currentTarget.valueAsNumber,
+                    TRANSLATION_CONCURRENCY.min,
+                  ),
                 )
               }
             />
-            <small>默认 3；诊断服务并发兼容性时可以设为 1。</small>
+            <small>
+              默认 {TRANSLATION_CONCURRENCY.default}，最少 {TRANSLATION_CONCURRENCY.min}
+              ，不设上限；遇到服务限流时可调低。
+            </small>
+          </label>
+
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={settings.dynamicTranslationEnabled}
+              disabled={loading}
+              onChange={(event) => updateField('dynamicTranslationEnabled', event.target.checked)}
+            />
+            <span>整页翻译时自动翻译新出现的正文</span>
           </label>
 
           <div className="form-actions">

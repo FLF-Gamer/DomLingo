@@ -185,7 +185,7 @@ try {
               type: isSelection
                 ? 'CONTENT_START_SELECTION_TRANSLATION'
                 : 'CONTENT_START_TRANSLATION',
-              options: { batchCharacterLimit: 2000, concurrency: 2 },
+              options: { batchCharacterLimit: 2000, concurrency: 10, dynamicTranslationEnabled: true },
             },
             { id: 'domlingo-documentation' },
             respond,
