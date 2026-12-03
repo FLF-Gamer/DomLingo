@@ -270,6 +270,15 @@ test('dragging the status moves only the bar, keeps it reachable, and remembers 
   expect((await rect('p')).height).toBeGreaterThan(0);
   await expect.poll(inside).toBe(true);
   await page.setViewportSize(viewport);
+  await expect
+    .poll(async () => {
+      const { x, y, width, height } = await rect('.panel');
+      return {
+        right: Math.round(viewport.width - x - width),
+        bottom: Math.round(viewport.height - y - height),
+      };
+    })
+    .toEqual({ right: 8, bottom: 8 });
   const edgeHandle = await center('.status-toggle');
   await drag(1 - edgeHandle.x, 1 - edgeHandle.y);
   expect(await rect('.panel')).toMatchObject({ x: 8, y: 8 });

@@ -2,10 +2,18 @@
 
 All notable changes to DomLingo will be documented in this file.
 
-The project follows [Semantic Versioning](https://semver.org/). During the initial Alpha phase,
-interfaces and stored data formats may still change.
+The project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-03
+
+首个 GitHub 正式版。[完整中文更新说明与升级方法](https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v1.0.0)。
+
+- 整页翻译自动跟随同页展开、滚动加载和无刷新分页。同一次翻译中，重新打开内容未变的下拉菜单可复用译文。
+- 网页及 PDF 长选区支持可调并发，新安装默认 10。减少重复发送的网页上下文；PDF 分批结果按原文顺序显示。
+- 从工具栏弹窗查看本机 Token 总量、输入、输出及各模型服务的用量。服务未提供的数字标记为「未返回」；插件不估算费用。
+- 工具栏弹窗更紧凑，网页进度条可拖动和展开；更新了插件图标。
 
 ## [0.1.0-alpha.2] - 2026-11-18
 
@@ -72,7 +80,8 @@ interfaces and stored data formats may still change.
 - Automatic request cancellation on tab close, reload, cross-document navigation, pagehide, and SPA route invalidation without adding broad tab permissions.
 - Time-sliced main-content scoring and source collection with 5,000-node responsiveness regression coverage.
 
-[Unreleased]: https://github.com/FLF-Gamer/DomLingo/compare/v0.1.0-alpha.2...HEAD
-[0.1.0-alpha.2]: https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.2
-[0.1.0-alpha.1]: https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.1
-[0.1.0-alpha.0]: https://github.com/FLF-Gamer/DomLingo/releases/tag/v0.1.0-alpha.0
+[Unreleased]: https://github.com/FLF-Gamer/DomLingo-Translation/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v1.0.0
+[0.1.0-alpha.2]: https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v0.1.0-alpha.2
+[0.1.0-alpha.1]: https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v0.1.0-alpha.1
+[0.1.0-alpha.0]: https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v0.1.0-alpha.0

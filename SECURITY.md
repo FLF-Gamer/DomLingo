@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-DomLingo is in pre-release development. Security fixes are applied to the latest development
-version until the first stable release defines a longer support window.
+Security fixes target the latest stable release of DomLingo.
 
 ## Reporting a vulnerability
 

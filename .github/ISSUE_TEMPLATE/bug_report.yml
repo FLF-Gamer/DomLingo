@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: DomLingo 版本
-      placeholder: 例如 0.1.0-alpha.1
+      placeholder: 例如 1.0.0
     validations:
       required: true
   - type: input
