@@ -6,7 +6,7 @@ DomLingo 是一款开源 AI 翻译软件，用你自己配置的模型，把英�
 
 在网页上选中一段英文，右键点 **DomLingo：AI 翻译**，只有这一段会在原处变成中文；不选文字，同一个菜单就会翻译整篇正文。读 PDF 论文时，选中文字再右键，中文显示在侧栏，原文留着对照。
 
-<a name="安装"></a><a name="github-releases"></a>**[下载 Chrome 扩展（ZIP）](https://github.com/FLF-Gamer/DomLingo-Translation/releases/download/v0.1.0-alpha.2/domlingo-chrome-unpacked-0.1.0-alpha.2.zip)** · [安装步骤](docs/guides/getting-started.md#安装-chrome-扩展) · <a name="配置模型"></a>[首次配置模型](docs/guides/getting-started.md#配置模型)
+<a name="安装"></a><a name="github-releases"></a>**[下载 Chrome 扩展（ZIP）](https://github.com/FLF-Gamer/DomLingo-Translation/releases/download/v1.0.0/domlingo-chrome-unpacked-1.0.0.zip)** · [安装步骤](docs/guides/getting-started.md#安装-chrome-扩展) · <a name="配置模型"></a>[首次配置模型](docs/guides/getting-started.md#配置模型) · [v1.0.0 更新说明](docs/releases/v1.0.0.md)
 
 ## 效果演示
 
@@ -43,4 +43,4 @@ PDF：<a name="在-chrome-自带的-pdf-阅读器中翻译" href="docs/guides/pd
 <a name="开发与贡献"></a>[反馈问题](https://github.com/FLF-Gamer/DomLingo-Translation/issues) · [贡献指南](CONTRIBUTING.md) · [安全问题](SECURITY.md) · [版本记录](CHANGELOG.md) · <a name="开源协议"></a>[Apache License 2.0](LICENSE)
 
 [![CI](https://github.com/FLF-Gamer/DomLingo-Translation/actions/workflows/ci.yml/badge.svg)](https://github.com/FLF-Gamer/DomLingo-Translation/actions/workflows/ci.yml)
-[![当前版本](https://img.shields.io/badge/版本-v0.1.0--alpha.2-orange)](https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v0.1.0-alpha.2)
+[![当前版本](https://img.shields.io/badge/版本-v1.0.0-blue)](https://github.com/FLF-Gamer/DomLingo-Translation/releases/tag/v1.0.0)

@@ -176,7 +176,7 @@ CI 名称和命令在 M0 完成后以 `package.json` 与 GitHub Actions 为准�
 
 - `0.1.x-alpha`、`0.2.x-beta`：GitHub Releases 开发者版本；
 - `0.9.x`：GitHub Release 与 Chrome Web Store Unlisted；
-- `1.0.0`：GitHub Release 与 Chrome Web Store Public；
+- `1.0.0`：通过 GitHub Releases 发布正式版；Chrome Web Store 单独发布，不随 GitHub 标签提交；
 - 发布 PR 只允许版本、变更日志、发布材料和必要修复，不混入新功能；
 - 发布标签必须与对应构建和校验值可追溯。
 
