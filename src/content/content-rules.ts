@@ -4,7 +4,9 @@ const STRUCTURAL_EXCLUDED_CONTENT_SELECTORS = [
   'noscript',
   'pre',
   'textarea',
-  '[contenteditable="true"]',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]',
+  '[data-domlingo-overlay]',
   '[translate="no"]',
   '[hidden]',
   '[aria-hidden="true"]',
@@ -69,13 +71,24 @@ export function isElementVisible(element: Element): boolean {
   if (element.closest('[hidden], [aria-hidden="true"]')) return false;
 
   const view = element.ownerDocument.defaultView;
+  let child: Element | undefined;
   for (let current: Element | null = element; current; current = current.parentElement) {
+    if (
+      child &&
+      current.tagName === 'DETAILS' &&
+      !current.hasAttribute('open') &&
+      child !== current.querySelector(':scope > summary')
+    )
+      return false;
     const style = view?.getComputedStyle(current);
     if (style?.display === 'none' || style?.visibility === 'hidden') return false;
+    child = current;
   }
   return true;
 }
 
-export function normalizeContext(value: string, maximumLength = 1_200): string {
+export const MAX_CONTEXT_CHARACTERS = 1_200;
+
+export function normalizeContext(value: string, maximumLength = MAX_CONTEXT_CHARACTERS): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, maximumLength);
 }

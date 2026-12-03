@@ -4,6 +4,7 @@ import type {
   TranslateBatchResponse,
 } from '../messaging/protocol';
 import { splitPdfSelection, type PdfSelectionChunk } from './selection-chunks';
+import { mapWithConcurrency } from '../translation/batching';
 
 export interface PdfTranslationState {
   phase: 'translating' | 'completed' | 'stopped' | 'error';
@@ -19,6 +20,7 @@ export class PdfSelectionTranslation {
   constructor(
     private readonly send: SendMessage,
     private readonly update: (state: PdfTranslationState) => void,
+    private readonly getConcurrency?: () => Promise<number>,
   ) {}
 
   cancel(): void {
@@ -52,59 +54,83 @@ export class PdfSelectionTranslation {
     const sessionId = `pdf-${crypto.randomUUID()}`;
     this.current = sessionId;
     let translatedText = '';
+    let inFlight = 0;
+    let failed = false;
+    let nextToShow = 0;
+    const ready = new Map<number, string>();
     this.update({ phase: 'translating', text: '', message: '正在翻译选区…' });
     try {
-      for (const [index, chunk] of chunks.entries()) {
-        if (this.current !== sessionId) return;
-        const segmentId =
-          chunks.length === 1 ? 'pdf-selection-text' : `pdf-selection-text-${index}`;
-        const response = (await this.send({
-          version: 1,
-          type: 'TRANSLATE_BATCH',
-          payload: {
-            sessionId,
-            requestId: `${sessionId}-${index}`,
-            generation: 0,
-            blocks: [
-              {
-                id: 'pdf-selection',
-                context: '',
-                segments: [{ id: segmentId, text: chunk.text }],
-              },
-            ],
-          },
-        })) as TranslateBatchResponse | undefined;
-        if (this.current !== sessionId) return;
-        if (!response?.ok)
-          throw new Error(
-            response && 'message' in response
-              ? response.message
-              : '扩展后台没有响应，请重新加载扩展。',
-          );
-        if (response.result.failedIds.length)
-          throw new Error('模型没有返回完整译文，请重试或缩小选区。');
-        const translated = response.result.translations.find((item) => item.id === segmentId)?.text;
-        if (!translated?.trim()) throw new Error('模型没有返回完整译文，请重试。');
-        if (index === 0) translatedText = translated;
-        else {
-          const before = translatedText.trimEnd();
-          const after = translated.trimStart();
-          const separator = chunk.paragraphBreakBefore
-            ? '\n\n'
-            : /[\x21-\x7e]$/u.test(before) && /^[\x21-\x7e]/u.test(after)
-              ? ' '
-              : '';
-          translatedText = before + separator + after;
+      const concurrency =
+        chunks.length > 1 && this.getConcurrency ? await this.getConcurrency().catch(() => 1) : 1;
+      await mapWithConcurrency(chunks, concurrency, async (chunk, index) => {
+        if (this.current !== sessionId || failed) return;
+        inFlight++;
+        try {
+          const segmentId =
+            chunks.length === 1 ? 'pdf-selection-text' : `pdf-selection-text-${index}`;
+          const response = (await this.send({
+            version: 1,
+            type: 'TRANSLATE_BATCH',
+            payload: {
+              sessionId,
+              requestId: `${sessionId}-${index}`,
+              generation: 0,
+              blocks: [
+                {
+                  id: 'pdf-selection',
+                  context: '',
+                  segments: [{ id: segmentId, text: chunk.text }],
+                },
+              ],
+            },
+          })) as TranslateBatchResponse | undefined;
+          if (this.current !== sessionId || failed) return;
+          if (!response?.ok)
+            throw new Error(
+              response && 'message' in response
+                ? response.message
+                : '扩展后台没有响应，请重新加载扩展。',
+            );
+          if (response.result.failedIds.length)
+            throw new Error('模型没有返回完整译文，请重试或缩小选区。');
+          const translated = response.result.translations.find(
+            (item) => item.id === segmentId,
+          )?.text;
+          if (!translated?.trim()) throw new Error('模型没有返回完整译文，请重试。');
+          ready.set(index, translated);
+          if (index !== nextToShow) return;
+          while (ready.has(nextToShow)) {
+            const next = ready.get(nextToShow)!;
+            ready.delete(nextToShow);
+            if (nextToShow === 0) translatedText = next;
+            else {
+              const before = translatedText.trimEnd();
+              const after = next.trimStart();
+              const separator = chunks[nextToShow]!.paragraphBreakBefore
+                ? '\n\n'
+                : /[\x21-\x7e]$/u.test(before) && /^[\x21-\x7e]/u.test(after)
+                  ? ' '
+                  : '';
+              translatedText = before + separator + after;
+            }
+            nextToShow++;
+          }
+          const completed = nextToShow === chunks.length;
+          this.update({
+            phase: completed ? 'completed' : 'translating',
+            text: translatedText,
+            message: completed ? '翻译完成' : `正在翻译 ${nextToShow}/${chunks.length}…`,
+          });
+        } catch (error) {
+          failed = true;
+          throw error;
+        } finally {
+          inFlight--;
         }
-        const completed = index === chunks.length - 1;
-        this.update({
-          phase: completed ? 'completed' : 'translating',
-          text: translatedText,
-          message: completed ? '翻译完成' : `正在翻译 ${index + 1}/${chunks.length}…`,
-        });
-      }
+      });
     } catch (error) {
       if (this.current !== sessionId) return;
+      if (inFlight > 0) this.cancel();
       this.update({
         phase: 'error',
         text: translatedText,

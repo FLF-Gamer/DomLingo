@@ -168,9 +168,9 @@ test('the built content script translates successive selections and restores the
   );
   const requests = await page.evaluate(() => window.selectionHarness.requests);
   expect(requests).toHaveLength(2);
-  expect(requests.map((request) => request.payload.blocks[0]!.context)).toEqual([
-    'First selected sentence.',
-    'Second selected sentence.',
+  expect(requests.map((request) => request.payload.blocks[0])).toMatchObject([
+    { context: '', segments: [{ text: 'First selected sentence.' }] },
+    { context: '', segments: [{ text: 'Second selected sentence.' }] },
   ]);
   expect(JSON.stringify(requests)).not.toMatch(/Keep prefix|Keep suffix|Unselected|Existing link/);
   await command(page, { version: 1, type: 'CONTENT_RESTORE_ORIGINAL' });
@@ -217,7 +217,10 @@ test('the registered smart menu translates the whole article after selection tra
   await expect(page.locator('#other')).not.toContainText('Unselected paragraph stays English.');
   const requests = await page.evaluate(() => window.selectionHarness.requests);
   expect(requests).toHaveLength(2);
-  expect(requests[0]!.payload.blocks[0]!.context).toBe('First selected sentence.');
+  expect(requests[0]!.payload.blocks[0]).toMatchObject({
+    context: '',
+    segments: [{ text: 'First selected sentence.' }],
+  });
   expect(JSON.stringify(requests[1]!.payload.blocks)).toContain(
     'Keep prefix. First selected sentence.',
   );

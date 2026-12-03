@@ -61,7 +61,10 @@ describe('selected-content translation sessions', () => {
     await vi.waitFor(() => expect(session.getStatus().state).toBe('completed'));
 
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.payload.blocks[0]!.context).toBe('Read this sentence.');
+    expect(batches[0]!.payload.blocks[0]).toMatchObject({
+      context: '',
+      segments: [{ text: 'Read this sentence.' }],
+    });
     expect(JSON.stringify(batches)).not.toContain('Private');
     expect(target.data).toBe('Private prefix. 中文译文。 Private suffix.');
     expect(session.getStatus()).toMatchObject({ total: 1, translated: 1, failed: 0 });
@@ -93,7 +96,10 @@ describe('selected-content translation sessions', () => {
 
     expect(target.data).toBe('第一句。 第二句。 Untouched ending.');
     expect(document.querySelector('p')!.childNodes).toHaveLength(1);
-    expect(batches[1]!.payload.blocks[0]!.context).toBe('Second sentence.');
+    expect(batches[1]!.payload.blocks[0]).toMatchObject({
+      context: '',
+      segments: [{ text: 'Second sentence.' }],
+    });
     expect(session.getStatus()).toMatchObject({ total: 2, translated: 2, failed: 0 });
     session.restore();
     expect(document.body.innerHTML).toBe(original);

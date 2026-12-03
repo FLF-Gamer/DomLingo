@@ -25,6 +25,7 @@ export type PageTranslationFailureCode =
 export type PageTranslationFailureDetails = Partial<Record<PageTranslationFailureCode, number>>;
 
 export interface PageTranslationStatus {
+  watchingChanges?: boolean;
   state: PageTranslationState;
   total: number;
   translated: number;
@@ -96,31 +97,28 @@ export interface CancelSessionMessage {
   sessionId: string;
 }
 
+export interface ContentTranslationOptions {
+  dynamicTranslationEnabled?: boolean;
+  batchCharacterLimit: number;
+  concurrency: number;
+}
+
 export interface StartContentTranslationMessage {
   version: 1;
   type: 'CONTENT_START_TRANSLATION';
-  options: {
-    batchCharacterLimit: number;
-    concurrency: number;
-  };
+  options: ContentTranslationOptions;
 }
 
 export interface StartContentSelectionTranslationMessage {
   version: 1;
   type: 'CONTENT_START_SELECTION_TRANSLATION';
-  options: {
-    batchCharacterLimit: number;
-    concurrency: number;
-  };
+  options: ContentTranslationOptions;
 }
 
 export interface RetryFailedContentTranslationMessage {
   version: 1;
   type: 'CONTENT_RETRY_FAILED';
-  options: {
-    batchCharacterLimit: number;
-    concurrency: number;
-  };
+  options: ContentTranslationOptions;
 }
 
 export interface StopContentTranslationMessage {

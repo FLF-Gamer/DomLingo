@@ -1,4 +1,6 @@
 import type { TranslationBlock } from './types';
+import { requestContext } from './compact-batch';
+import { normalizeTranslationConcurrency, TRANSLATION_CONCURRENCY } from './concurrency';
 
 export type TranslationBatch = TranslationBlock[];
 const DEFAULT_MAX_SEGMENTS_PER_BATCH = 10;
@@ -69,9 +71,14 @@ export function buildTranslationBatches(
     ? Math.max(1, Math.min(100, Math.floor(segmentLimit)))
     : DEFAULT_MAX_SEGMENTS_PER_BATCH;
 
-  const normalizedBlocks = blocks.flatMap((block) =>
-    splitBlockToFit(block, safeLimit, safeSegmentLimit),
-  );
+  const normalizedBlocks = blocks.flatMap((block) => {
+    const context = requestContext(block);
+    return splitBlockToFit(
+      context === block.context ? block : { ...block, context },
+      safeLimit,
+      safeSegmentLimit,
+    );
+  });
   for (const block of normalizedBlocks) {
     const characters = blockCharacterCount(block);
     const segments = block.segments.length;
@@ -101,8 +108,10 @@ export async function mapWithConcurrency<Input, Output>(
 ): Promise<Output[]> {
   const results = new Array<Output>(values.length);
   let nextIndex = 0;
-  const safeConcurrency = Number.isFinite(concurrency) ? Math.floor(concurrency) : 1;
-  const workerCount = Math.max(1, Math.min(safeConcurrency, values.length));
+  const workerCount = Math.min(
+    values.length,
+    normalizeTranslationConcurrency(concurrency, TRANSLATION_CONCURRENCY.min),
+  );
 
   const workers = Array.from({ length: workerCount }, async () => {
     while (nextIndex < values.length) {

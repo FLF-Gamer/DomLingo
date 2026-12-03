@@ -10,6 +10,7 @@ import { assertPdfBytes, fetchPdf, MAX_PDF_BYTES, pdfSourceUrl } from '../../pdf
 import { placeTranslation, type Rect } from '../../pdf/region';
 import { PdfSelectionTranslation, type PdfTranslationState } from '../../pdf/selection-translation';
 import { PdfPage } from './PdfPage';
+import { loadSyncedSettings } from '../../storage/settings-store';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -39,6 +40,7 @@ export function PdfApp() {
     translator.current = new PdfSelectionTranslation(
       (message) => chrome.runtime.sendMessage(message),
       setResult,
+      async () => (await loadSyncedSettings()).concurrency,
     );
 
   const clearSelection = useCallback(() => {
