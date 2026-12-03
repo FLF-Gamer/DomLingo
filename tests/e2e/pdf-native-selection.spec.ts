@@ -23,6 +23,7 @@ let pdfUrl: string;
 let tabId: number;
 let fixture: Page;
 let longResult: boolean;
+let reportedUsage: Record<string, unknown> | undefined;
 
 function requestPayload(request: string) {
   const input = JSON.parse(request) as { messages: { role: string; content: string }[] };
@@ -57,6 +58,13 @@ async function panelState() {
 test.beforeEach(async () => {
   requests = [];
   longResult = false;
+  reportedUsage = {
+    prompt_tokens: 120,
+    completion_tokens: 40,
+    total_tokens: 160,
+    cost: 0.00048,
+    currency: 'USD',
+  };
   server = createServer(async (request, response) => {
     if (request.url?.startsWith('/document')) {
       response.writeHead(200, { 'Content-Type': 'application/pdf' });
@@ -71,13 +79,23 @@ test.beforeEach(async () => {
     let body = '';
     for await (const chunk of request) body += String(chunk);
     requests.push(body);
-    const input = JSON.parse(body) as { messages: { role: string; content: string }[] };
+    const input = JSON.parse(body) as {
+      messages: { role: string; content: string }[];
+      response_format?: { json_schema?: { name?: string } };
+    };
+    response.setHeader('Content-Type', 'application/json');
+    if (input.response_format?.json_schema?.name === 'domlingo_capability_probe') {
+      response.end(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ok: true }) } }] }),
+      );
+      return;
+    }
     const payload = JSON.parse(
       input.messages.find((message) => message.role === 'user')!.content,
     ) as { blocks: { segments: { id: string; text: string }[] }[] };
-    response.setHeader('Content-Type', 'application/json');
     response.end(
       JSON.stringify({
+        usage: reportedUsage,
         choices: [
           {
             finish_reason: 'stop',
@@ -92,7 +110,9 @@ test.beforeEach(async () => {
                         )
                       : segment.text.startsWith('Only')
                         ? '只翻译这一句话。'
-                        : '另一个段落的译文。',
+                        : segment.text.startsWith('Paragraph ')
+                          ? `第${segment.text.match(/^Paragraph (\d+)/)?.[1]}段译文。`
+                          : '另一个段落的译文。',
                   })),
                 ),
               }),
@@ -249,9 +269,7 @@ test('a complete PDF abstract reaches the model as one segment with no inserted 
   const payload = requestPayload(requests[0]!);
   expect(payload.blocks).toHaveLength(1);
   expect(payload.blocks[0]!.context).toBe('');
-  expect(payload.blocks[0]!.segments).toEqual([
-    { id: 'pdf-selection-text', text: academicAbstract },
-  ]);
+  expect(payload.blocks[0]!.segments).toEqual([{ id: 's1', text: academicAbstract }]);
 });
 
 test('long PDF selections reach the model in whole-paragraph batches under 4,000 characters', async () => {
@@ -262,17 +280,18 @@ test('long PDF selections reach the model in whole-paragraph batches under 4,000
   const source = paragraphs.join('\n\n');
   expect(source.length).toBeGreaterThan(20_000);
   await clickPdfMenu(source);
-  const text = paragraphs.map(() => '另一个段落的译文。').join('\n\n');
+  const text = paragraphs.map((_, index) => `第${index + 1}段译文。`).join('\n\n');
   await expect.poll(panelState).toMatchObject({ phase: 'completed', sourceText: source, text });
   expect(requests).toHaveLength(paragraphs.length);
-  requests.forEach((request, index) => {
+  const sent = requests.map((request) => {
     const payload = requestPayload(request);
     expect(payload.blocks).toHaveLength(1);
     expect(payload.blocks[0]!.context).toBe('');
     expect(payload.blocks[0]!.segments).toHaveLength(1);
-    expect(payload.blocks[0]!.segments[0]!.text).toBe(paragraphs[index]);
     expect(payload.blocks[0]!.segments[0]!.text.length).toBeLessThanOrEqual(4_000);
+    return payload.blocks[0]!.segments[0]!.text;
   });
+  expect(sent.toSorted()).toEqual(paragraphs.toSorted());
   await expect
     .poll(() => worker.evaluate(() => chrome.runtime.sendMessage({ type: '__READ_PDF_PANEL' })))
     .toMatchObject({ text: expect.stringContaining(text) });
@@ -290,9 +309,8 @@ test('oversized PDF paragraphs split only between complete sentences without ext
   });
   expect(requests).toHaveLength(sentences.length);
   const sent = requests.map((request) => requestPayload(request).blocks[0]!.segments[0]!.text);
-  expect(sent).toEqual(sentences);
+  expect(sent.toSorted()).toEqual(sentences.toSorted());
   expect(sent.every((text) => text.length <= 4_000)).toBe(true);
-  expect(sent.join(' ')).toBe(source);
 });
 
 test('a single PDF sentence over 4,000 characters shows an error without sending a partial request', async () => {
@@ -399,4 +417,60 @@ test('long PDF translations use the panel width and scroll below a compact toolb
   await fixture.setContent(`<!doctype html>${snapshot.html}`);
   await expect(fixture.getByLabel('译文正文')).toHaveCSS('font-size', '13px');
   await fixture.screenshot({ path: testInfo.outputPath('pdf-panel-compact.png') });
+});
+
+test('the settings page defaults to ten concurrent requests and saves values above ten', async () => {
+  const options = await context.newPage();
+  await options.goto(await worker.evaluate(() => chrome.runtime.getURL('options.html')));
+  const input = options.getByRole('spinbutton', { name: /并发请求数/ });
+  await expect(input).toBeEnabled();
+  await expect(options.getByRole('heading', { name: /翻译用量|Token 用量/ })).toHaveCount(0);
+  await expect(input).toHaveValue('10');
+  await expect(input).toHaveAttribute('min', '1');
+  expect(await input.getAttribute('max')).toBeNull();
+  await input.fill('0');
+  await expect(input).toHaveValue('1');
+  await input.fill('27');
+  await options.getByRole('button', { name: '测试连接并保存' }).click();
+  await expect(options.getByRole('status')).toContainText('连接成功');
+  await options.reload();
+  await expect(input).toHaveValue('27');
+});
+
+test('the popup shows live token totals and per-service details without pricing', async () => {
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 600 });
+  await popup.goto(await worker.evaluate(() => chrome.runtime.getURL('popup.html')));
+  const usage = popup.getByRole('region', { name: 'Token 用量' });
+  const totals = usage.getByLabel('累计 Token 用量', { exact: true }).getByRole('definition');
+  await expect(usage).toContainText('还没有翻译请求');
+  reportedUsage = { prompt_tokens: 120, completion_tokens: 40 };
+  await clickPdfMenu('Only translate this sentence.');
+  await expect(totals).toHaveText(['160', '120', '40']);
+  await expect(usage.getByText('按服务查看')).toBeInViewport();
+  await expect(usage.getByRole('heading', { name: 'Ollama' })).toBeHidden();
+
+  await worker.evaluate(async () => {
+    const key = 'domlingo.syncedSettings';
+    const settings = (await chrome.storage.sync.get(key))[key] as Record<string, unknown>;
+    await chrome.storage.sync.set({ [key]: { ...settings, providerId: 'custom' } });
+  });
+  reportedUsage = { total_tokens: 70, cost: 0.00048, currency: 'USD' };
+  await clickPdfMenu('Another independent paragraph.');
+  const expected = ['230', /120.*1\/2 次已返回/s, /40.*1\/2 次已返回/s];
+  await expect(totals).toHaveText(expected);
+  await popup.reload();
+  await expect(totals).toHaveText(expected);
+  await expect(usage).toContainText('2 次请求');
+  await usage.getByText('按服务查看').click();
+  await expect(usage.getByLabel('Ollama Token 用量').getByRole('definition')).toHaveText([
+    '160',
+    '120',
+    '40',
+  ]);
+  await expect(
+    usage.getByLabel('自定义 OpenAI-compatible Token 用量').getByRole('definition'),
+  ).toHaveText(['70', '未返回', '未返回']);
+  await expect(usage).not.toContainText(/费用|金额|USD/);
+  expect(await popup.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

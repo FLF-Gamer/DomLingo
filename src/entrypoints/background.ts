@@ -15,7 +15,7 @@ import { registerTabLifecycleCancellation } from '../background/tab-lifecycle';
 import { registerTranslationContextMenu } from '../background/translation-context-menu';
 import { detectPdfInContextMenu, detectPdfSource, openPdfReader } from '../background/pdf-reader';
 import { routePdfContextMenu, PdfPanelSessions } from '../background/pdf-panel';
-import { isPdfPanelCommand, PDF_PANEL_PORT, PDF_SELECTION_HINT } from '../pdf/panel-protocol';
+import { isPdfPanelCommand, PDF_PANEL_PORT } from '../pdf/panel-protocol';
 import { validateProviderEndpoint } from '../providers/endpoint';
 import {
   detectOpenAICompatibleStructuredOutput,
@@ -26,15 +26,19 @@ import { ProviderRequestError } from '../providers/provider-error';
 import type { ProviderTestResponse } from '../providers/types';
 import { getApiKey } from '../storage/api-key-store';
 import { loadSyncedSettings } from '../storage/settings-store';
+import { TranslationUsageLedger } from '../storage/translation-usage';
 import { translateWithAdaptiveSplit } from '../translation/adaptive';
+import { compactTranslationBatch } from '../translation/compact-batch';
 import { retryProviderRequest } from '../translation/retry';
 
 const TRUSTED_CONTEXTS = { accessLevel: 'TRUSTED_CONTEXTS' } as const;
 const CONTENT_SCRIPT_FILE = 'domlingo-content.js';
 const requestRegistry = new SessionRequestRegistry();
+const usageLedger = new TranslationUsageLedger(chrome.storage.local);
 const pdfPanelPorts = new Map<chrome.runtime.Port, number>();
 const pdfPanels = new PdfPanelSessions({
   storage: chrome.storage.session,
+  getConcurrency: async () => (await loadSyncedSettings()).concurrency,
   send: async (tabId, message) => {
     if (message.type === 'CANCEL_SESSION') {
       requestRegistry.cancelSession(message.sessionId, tabId);
@@ -60,7 +64,7 @@ const IDLE_PAGE_STATUS: PageTranslationStatus = {
   translated: 0,
   failed: 0,
   failureDetails: {},
-  message: '点击“翻译当前页面”开始。',
+  message: '',
 };
 
 async function restrictStorageAccess(): Promise<void> {
@@ -164,7 +168,7 @@ async function handlePopupControl(
         return {
           ...success({
             ...IDLE_PAGE_STATUS,
-            message: pdfState?.phase === 'error' ? pdfState.message : PDF_SELECTION_HINT,
+            ...(pdfState?.phase === 'error' && { state: 'error', message: pdfState.message }),
           }),
           pageKind: 'pdf',
         };
@@ -220,6 +224,7 @@ async function handlePopupControl(
         options: {
           batchCharacterLimit: settings.batchCharacterLimit,
           concurrency: settings.concurrency,
+          dynamicTranslationEnabled: settings.dynamicTranslationEnabled,
         },
       };
       return success(await sendContentMessage(message.tabId, contentMessage));
@@ -247,6 +252,7 @@ async function handleTranslateBatch(
   tabId: number,
 ): Promise<TranslateBatchResponse> {
   const controller = new AbortController();
+  let usageSaved: Promise<void> | undefined;
   if (!requestRegistry.register(message.payload.sessionId, tabId, controller)) {
     return { ok: false, code: 'INVALID_REQUEST', message: '翻译会话来源无效。' };
   }
@@ -258,11 +264,14 @@ async function handleTranslateBatch(
       return { ok: false, code: 'INVALID_REQUEST', message: '模型配置无效，请打开设置检查。' };
     }
 
-    const apiKey = await getApiKey(settings.providerId);
+    const [apiKey, hasPermission] = await Promise.all([
+      getApiKey(settings.providerId),
+      chrome.permissions.contains({ origins: [endpoint.permissionPattern] }),
+    ]);
     const preset = getProviderPreset(settings.providerId);
     if (preset.apiKeyRequired && !apiKey)
       return { ok: false, code: 'INVALID_REQUEST', message: '请先在模型设置中保存 API Key。' };
-    if (!(await chrome.permissions.contains({ origins: [endpoint.permissionPattern] })))
+    if (!hasPermission)
       return {
         ok: false,
         code: 'INVALID_REQUEST',
@@ -275,7 +284,8 @@ async function handleTranslateBatch(
       apiKey,
       structuredOutputMode: settings.structuredOutputMode,
     } as const;
-    const result = await translateWithAdaptiveSplit(message.payload.blocks, (blocks, attempt) =>
+    const batch = compactTranslationBatch(message.payload.blocks);
+    const result = await translateWithAdaptiveSplit(batch.blocks, (blocks, attempt) =>
       retryProviderRequest(
         () =>
           translateOpenAICompatible(
@@ -286,12 +296,15 @@ async function handleTranslateBatch(
             {
               signal: controller.signal,
               repairInvalidResponse: attempt.repairInvalidResponse,
+              onUsage: (usage) => {
+                usageSaved = usageLedger.record(settings.providerId, usage).catch(() => undefined);
+              },
             },
           ),
         { signal: controller.signal },
       ),
     );
-    return { ok: true, result };
+    return { ok: true, result: batch.restore(result) };
   } catch (error: unknown) {
     if (controller.signal.aborted) {
       return { ok: false, code: 'SESSION_CANCELLED', message: '翻译已停止。' };
@@ -302,6 +315,7 @@ async function handleTranslateBatch(
     return { ok: false, code: 'NETWORK_ERROR', message: '无法连接模型服务。' };
   } finally {
     requestRegistry.unregister(message.payload.sessionId, controller);
+    await usageSaved;
   }
 }
 

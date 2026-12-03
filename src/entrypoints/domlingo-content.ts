@@ -9,8 +9,12 @@ export default defineUnlistedScript(() => {
     onRetry: () => session.retryFailed(),
     onRestore: () => session.restore(),
   });
-  const session = new PageTranslationSession(document, (status) => overlay.update(status));
-  monitorPageLifecycle(window, () => session.invalidateForNavigation());
+  const session = new PageTranslationSession(
+    document,
+    (status) => overlay.update(status),
+    () => lifecycle.check(),
+  );
+  const lifecycle = monitorPageLifecycle(window, (kind) => session.handleNavigation(kind));
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id || typeof message !== 'object' || message === null) {

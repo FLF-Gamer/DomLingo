@@ -6,6 +6,7 @@ import type {
   TranslationControlResponse,
 } from '../../messaging/protocol';
 import { PRODUCT_FULL_NAME } from '../../shared/product';
+import { TranslationUsage } from './TranslationUsage';
 
 const INITIAL_STATUS: PageTranslationStatus = {
   state: 'idle',
@@ -13,7 +14,7 @@ const INITIAL_STATUS: PageTranslationStatus = {
   translated: 0,
   failed: 0,
   failureDetails: {},
-  message: '正在读取当前页面状态…',
+  message: '',
 };
 
 export function PopupApp() {
@@ -104,45 +105,60 @@ export function PopupApp() {
   const hasTranslations = status.translated > 0;
   const hasFailures = status.failed > 0;
   const processed = status.translated + status.failed;
+  const statusLabel = isTranslating
+    ? `翻译中 ${processed} / ${status.total}`
+    : status.state === 'completed'
+      ? '翻译完成'
+      : status.state === 'stopped'
+        ? '翻译已停止'
+        : status.state === 'error'
+          ? '需要处理'
+          : '';
+  const modelLabel = model ? `${provider} / ${model}` : provider;
 
   return (
     <main className="popup-shell">
       <header className="popup-header">
-        <img className="brand-mark" src="/icons/icon-128.png" alt="" width={40} height={40} />
+        <img className="brand-mark" src="/icons/icon-32.png" alt="" width={28} height={28} />
         <div>
           <h1>{PRODUCT_FULL_NAME}</h1>
-          <p>
-            {provider}
-            {model ? ` / ${model}` : ''}
-          </p>
+          <p title={modelLabel}>{modelLabel}</p>
         </div>
+        <button
+          type="button"
+          className="settings-button"
+          aria-label="打开设置"
+          title="打开设置"
+          onClick={openSettings}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="m9.4 4 .6-2h4l.6 2 1.8 1 2.1-.5 2 3.4-1.5 1.5v2.2l1.5 1.6-2 3.4-2.1-.5-1.8 1-.6 2h-4l-.6-2-1.8-1-2.1.5-2-3.4L5 11.6V9.4L3.5 7.9l2-3.4 2.1.5Z"
+              transform="translate(0 1.5)"
+            />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
       </header>
 
-      <section className={`status-card status-card--${status.state}`} aria-live="polite">
-        <span className="status-dot" aria-hidden="true" />
-        <div>
-          <strong>
-            {isTranslating
-              ? `翻译中 ${processed} / ${status.total}`
-              : status.state === 'completed'
-                ? '翻译完成'
-                : status.state === 'error'
-                  ? '需要处理'
-                  : '准备就绪'}
-          </strong>
-          <p>{status.message}</p>
-        </div>
-      </section>
-
       <div className="actions" aria-label="翻译操作">
-        {isTranslating ? (
+        {isTranslating || (status.watchingChanges && !hasFailures) ? (
           <button
             type="button"
             className="primary-button primary-button--stop"
             disabled={busy}
             onClick={() => void runAction('STOP_TRANSLATION')}
           >
-            停止翻译
+            {isTranslating ? '停止翻译' : '停止自动补译'}
           </button>
         ) : (
           <button
@@ -171,6 +187,16 @@ export function PopupApp() {
                 : '翻译当前页面'}
           </button>
         )}
+        {!isTranslating && status.watchingChanges && hasFailures && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void runAction('STOP_TRANSLATION')}
+          >
+            停止自动补译
+          </button>
+        )}
         <button
           type="button"
           className="secondary-button"
@@ -179,24 +205,29 @@ export function PopupApp() {
         >
           恢复原文
         </button>
+        <button
+          type="button"
+          className="secondary-button pdf-button"
+          aria-label="打开 PDF 框选阅读器"
+          title="打开 PDF 框选阅读器"
+          disabled={busy || tabId === undefined}
+          onClick={() => void runAction('OPEN_PDF_READER')}
+        >
+          PDF 框选
+        </button>
       </div>
 
-      {!isPdf && (
-        <p className="selection-hint">右键“AI 翻译”：有选中文字时只翻译选区，未选中时翻译整页。</p>
+      {(statusLabel || status.message) && (
+        <section className={`status-card status-card--${status.state}`} aria-live="polite">
+          <span className="status-dot" aria-hidden="true" />
+          <div>
+            {statusLabel && <strong>{statusLabel}</strong>}
+            {status.message && <p>{status.message}</p>}
+          </div>
+        </section>
       )}
 
-      <button
-        type="button"
-        className="secondary-button"
-        disabled={busy || tabId === undefined}
-        onClick={() => void runAction('OPEN_PDF_READER')}
-      >
-        打开 PDF 框选阅读器
-      </button>
-
-      <button type="button" className="settings-button" onClick={openSettings}>
-        打开设置
-      </button>
+      <TranslationUsage />
     </main>
   );
 }

@@ -19,9 +19,9 @@
 
 DomLingo 使用你自己的模型服务。可以选择 DeepSeek、OpenAI、OpenRouter、硅基流动、本机 Ollama 或其他兼容 OpenAI API 的服务。预设只填写常用地址和示例字段，不附带公共 API Key 或额度；实际可用的模型名称、费用和数据处理规则以服务商为准。
 
-1. 点击 DomLingo 图标 → **打开设置**，选择服务预设，或选择**自定义 OpenAI-compatible**。
+1. 点击 DomLingo 图标，再点弹窗右上角的齿轮打开设置。选择服务预设，或选择**自定义 OpenAI-compatible**。
 2. 检查 API 地址，填写 API Key 和模型名称。本地 Ollama 等无需鉴权的服务可以不填 API Key。远程地址必须使用 HTTPS；本机服务可用 `http://localhost` 或 `http://127.0.0.1`。
-3. 日常使用可将并发请求数设为 `2` 或 `3`；遇到兼容性问题可先设为 `1`，长页面会慢一些。
+3. 并发请求数默认 `10`，可设为任意正整数，对单次网页或 PDF 翻译生效。实际并发不超过待译批次数；若模型服务限流，可调低并发。
 4. 点击**测试连接并保存**。Chrome 询问模型 API 域名权限时，确认授权。
 
 ![模型设置：服务预设、API 地址、API Key、模型名称和连接测试](../images/model-settings.png)

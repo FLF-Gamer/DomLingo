@@ -1,5 +1,6 @@
 import { ProviderRequestError, mapProviderHttpStatus, parseRetryAfterMs } from './provider-error';
 import type { ProviderConfig, StructuredOutputMode } from './types';
+import { readReportedUsage, type ReportedUsage } from './usage';
 import { buildTranslationMessages, buildTranslationRepairMessages } from '../translation/prompt';
 import { validateTranslationResponse } from '../translation/response-validator';
 import type { TranslationBatchResult, TranslationBlock } from '../translation/types';
@@ -12,6 +13,7 @@ interface TestConnectionOptions {
 interface TranslateOptions extends TestConnectionOptions {
   signal?: AbortSignal;
   repairInvalidResponse?: boolean;
+  onUsage?: (usage: ReportedUsage) => void;
 }
 
 interface ChatCompletionResult {
@@ -46,7 +48,12 @@ function providerHeaders(config: ProviderConfig): Headers {
   return headers;
 }
 
-async function parseProviderPayload(response: Response): Promise<unknown> {
+async function parseProviderPayload(
+  response: Response,
+  observe?: (payload: unknown) => void,
+): Promise<unknown> {
+  const payload: unknown = await response.json().catch(() => undefined);
+  observe?.(payload);
   if (!response.ok) {
     throw new ProviderRequestError(
       mapProviderHttpStatus(response.status),
@@ -54,11 +61,8 @@ async function parseProviderPayload(response: Response): Promise<unknown> {
     );
   }
 
-  try {
-    return await response.json();
-  } catch {
-    throw new ProviderRequestError('INVALID_RESPONSE');
-  }
+  if (payload === undefined) throw new ProviderRequestError('INVALID_RESPONSE');
+  return payload;
 }
 
 const PROBE_SCHEMA = {
@@ -269,27 +273,35 @@ export async function translateOpenAICompatible(
     const mode = config.structuredOutputMode ?? 'prompt';
     const format = responseFormat(mode, TRANSLATION_SCHEMA, 'domlingo_translation_batch');
     const requestContent = async (messages: ReturnType<typeof buildTranslationMessages>) => {
-      const response = await fetchImpl(config.endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: config.model,
-          temperature: 0,
-          max_tokens: translationMaxTokens(blocks),
-          messages,
-          ...(format ? { response_format: format } : {}),
-          stream: false,
-        }),
-        signal: controller.signal,
-      });
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      let usage: ReportedUsage = {};
+      try {
+        const response = await fetchImpl(config.endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: config.model,
+            temperature: 0,
+            max_tokens: translationMaxTokens(blocks),
+            messages,
+            ...(format ? { response_format: format } : {}),
+            stream: false,
+          }),
+          signal: controller.signal,
+        });
 
-      const payload = await parseProviderPayload(response);
-      const completion = chatCompletionResult(payload);
-      if (completion?.finishReason === 'length') {
-        throw new ProviderRequestError('OUTPUT_TRUNCATED');
+        const payload = await parseProviderPayload(response, (body) => {
+          usage = readReportedUsage(body);
+        });
+        const completion = chatCompletionResult(payload);
+        if (completion?.finishReason === 'length') {
+          throw new ProviderRequestError('OUTPUT_TRUNCATED');
+        }
+        if (completion?.content === undefined) throw new ProviderRequestError('INVALID_RESPONSE');
+        return completion.content;
+      } finally {
+        options.onUsage?.(usage);
       }
-      if (completion?.content === undefined) throw new ProviderRequestError('INVALID_RESPONSE');
-      return completion.content;
     };
 
     const content = await requestContent(buildTranslationMessages(promptInput));

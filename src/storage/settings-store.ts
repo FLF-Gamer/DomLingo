@@ -1,5 +1,9 @@
 import { getProviderPreset } from '../providers/presets';
 import {
+  normalizeTranslationConcurrency,
+  TRANSLATION_CONCURRENCY,
+} from '../translation/concurrency';
+import {
   isStructuredOutputMode,
   type ProviderPresetId,
   type StructuredOutputMode,
@@ -35,7 +39,7 @@ export const DEFAULT_SYNCED_SETTINGS: SyncedSettings = {
   customPrompt: '',
   promptVersion: '1',
   batchCharacterLimit: 2_000,
-  concurrency: 3,
+  concurrency: TRANSLATION_CONCURRENCY.default,
   dynamicTranslationEnabled: true,
   cacheEnabled: true,
   syncEncryptedCredential: false,
@@ -52,9 +56,7 @@ export async function loadSyncedSettings(): Promise<SyncedSettings> {
   const candidate = value as Partial<SyncedSettings>;
   if (candidate.schemaVersion !== 1) return { ...DEFAULT_SYNCED_SETTINGS };
 
-  const concurrency = Number.isFinite(candidate.concurrency)
-    ? Math.max(1, Math.min(3, Math.floor(candidate.concurrency!)))
-    : DEFAULT_SYNCED_SETTINGS.concurrency;
+  const concurrency = normalizeTranslationConcurrency(candidate.concurrency);
   // M2 originally stored 4,000–8,000 character batches. Those values caused
   // repeated length-limited responses on otherwise compatible providers, and
   // the setting is not user-configurable yet. Normalize existing installs to
@@ -66,6 +68,10 @@ export async function loadSyncedSettings(): Promise<SyncedSettings> {
     ...candidate,
     concurrency,
     batchCharacterLimit,
+    dynamicTranslationEnabled:
+      typeof candidate.dynamicTranslationEnabled === 'boolean'
+        ? candidate.dynamicTranslationEnabled
+        : DEFAULT_SYNCED_SETTINGS.dynamicTranslationEnabled,
     structuredOutputMode: isStructuredOutputMode(candidate.structuredOutputMode)
       ? candidate.structuredOutputMode
       : DEFAULT_SYNCED_SETTINGS.structuredOutputMode,
@@ -74,5 +80,10 @@ export async function loadSyncedSettings(): Promise<SyncedSettings> {
 }
 
 export async function saveSyncedSettings(settings: SyncedSettings): Promise<void> {
-  await chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+  await chrome.storage.sync.set({
+    [SETTINGS_KEY]: {
+      ...settings,
+      concurrency: normalizeTranslationConcurrency(settings.concurrency),
+    },
+  });
 }

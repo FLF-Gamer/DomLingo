@@ -275,4 +275,86 @@ describe('PDF selected-text translation', () => {
     );
     expect(updates.at(-1)).toMatchObject({ phase: 'translating', text: '第一部分译文。' });
   });
+
+  it('runs only the configured number at once and publishes contiguous translations in order', async () => {
+    const pending: ((text: string) => void)[] = [];
+    const send = vi.fn(
+      (message: TranslateBatchMessage | CancelSessionMessage) =>
+        new Promise((resolve) => {
+          if (message.type === 'CANCEL_SESSION') return resolve({ ok: true });
+          pending.push((text) => resolve(answer(message, text)));
+        }),
+    );
+    const update = vi.fn();
+    const paragraph = 'A complete sentence. '.repeat(150).trim();
+    const translator = new PdfSelectionTranslation(send, update, async () => 2);
+    const job = translator.translate([paragraph, paragraph, paragraph].join('\n\n'));
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    pending[1]!('乙');
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    expect(update).toHaveBeenCalledTimes(1);
+    pending[0]!('甲');
+    await vi.waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith({
+        phase: 'translating',
+        text: '甲\n\n乙',
+        message: '正在翻译 2/3…',
+      }),
+    );
+    pending[2]!('丙');
+    await job;
+    expect(update).toHaveBeenLastCalledWith({
+      phase: 'completed',
+      text: '甲\n\n乙\n\n丙',
+      message: '翻译完成',
+    });
+  });
+
+  it('honors a setting above ten for long selections', async () => {
+    const paragraphs = Array.from(
+      { length: 17 },
+      (_, i) => `Paragraph ${i + 1}. ${'A complete sentence. '.repeat(120).trim()}`,
+    );
+    let active = 0;
+    let peak = 0;
+    const send = vi.fn(async (message: TranslateBatchMessage | CancelSessionMessage) => {
+      if (message.type === 'CANCEL_SESSION') return { ok: true };
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      return answer(message);
+    });
+    const update = vi.fn();
+    await new PdfSelectionTranslation(send, update, async () => 14).translate(
+      paragraphs.join('\n\n'),
+    );
+    expect(send).toHaveBeenCalledTimes(paragraphs.length);
+    expect(peak).toBe(14);
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'completed' }));
+  });
+
+  it('aborts other in-flight chunks after an error and never starts queued chunks or publishes late results', async () => {
+    const releases: ((response: unknown) => void)[] = [];
+    const send = vi.fn(async (message: TranslateBatchMessage | CancelSessionMessage) => {
+      if (message.type === 'CANCEL_SESSION') return { ok: true };
+      return new Promise((resolve) => releases.push(resolve));
+    });
+    const update = vi.fn();
+    const paragraph = 'A complete sentence. '.repeat(150).trim();
+    const translator = new PdfSelectionTranslation(send, update, async () => 2);
+    const job = translator.translate([paragraph, paragraph, paragraph].join('\n\n'));
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[0]!({ ok: false, message: '模型不可用' });
+    await job;
+    expect(send.mock.calls.map(([m]) => m.type)).toEqual([
+      'TRANSLATE_BATCH',
+      'TRANSLATE_BATCH',
+      'CANCEL_SESSION',
+    ]);
+    expect(update).toHaveBeenLastCalledWith({ phase: 'error', text: '', message: '模型不可用' });
+    const count = update.mock.calls.length;
+    releases[1]!(answer(send.mock.calls[1]![0] as TranslateBatchMessage, '迟到的译文'));
+    await Promise.resolve();
+    expect(update).toHaveBeenCalledTimes(count);
+  });
 });

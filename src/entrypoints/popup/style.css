@@ -1,6 +1,8 @@
 :root {
+  width: 268px;
+  max-width: 100%;
   color: #172033;
-  background: #f5f7fb;
+  background: #fff;
   font-family:
     Inter,
     ui-sans-serif,
@@ -18,7 +20,12 @@
 
 body {
   margin: 0;
-  min-width: 360px;
+}
+
+#root {
+  max-height: clamp(14rem, 65vh, 20rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 button {
@@ -27,14 +34,21 @@ button {
 
 .popup-shell {
   display: grid;
-  gap: 16px;
-  padding: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 12px 8px;
 }
 
 .popup-header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
+}
+
+.popup-header > div,
+.status-card > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .popup-header h1,
@@ -44,31 +58,37 @@ button {
 }
 
 .popup-header h1 {
-  font-size: 17px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 18px;
 }
 
 .popup-header p,
 .status-card p {
   color: #667085;
   font-size: 12px;
+  line-height: 16px;
+}
+
+.popup-header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand-mark {
   display: block;
   flex-shrink: 0;
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
   object-fit: contain;
 }
 
 .status-card {
   display: flex;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid #dfe4ee;
-  border-radius: 12px;
-  background: #fff;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .status-card--scanning .status-dot,
@@ -90,53 +110,69 @@ button {
 .status-card strong {
   display: block;
   margin-bottom: 2px;
-  font-size: 13px;
+  font-weight: 600;
 }
 
 .status-dot {
-  width: 8px;
-  height: 8px;
+  flex: 0 0 6px;
+  height: 6px;
   margin-top: 5px;
+  margin-left: 2px;
   border-radius: 50%;
   background: #16a34a;
   box-shadow: 0 0 0 3px #dcfce7;
 }
 
 .actions {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 
 .primary-button,
 .secondary-button,
 .settings-button {
-  min-height: 40px;
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
   cursor: pointer;
 }
 
 .primary-button {
-  border: 0;
+  padding-inline: 10px;
   color: #fff;
   background: #4f46e5;
   font-weight: 600;
 }
 
-.selection-hint {
-  margin: 0;
-  color: #667085;
-  font-size: 12px;
-  line-height: 1.65;
+.primary-button:not(:disabled):hover {
+  background: #4338ca;
 }
 
-.primary-button--stop {
+.primary-button--stop,
+.primary-button--stop:not(:disabled):hover {
   background: #b42318;
 }
 
 .secondary-button {
-  border: 1px solid #d0d5dd;
   color: #344054;
-  background: #fff;
+  background: transparent;
+}
+
+.secondary-button:not(:disabled):hover,
+.settings-button:hover {
+  background: #f2f3f7;
+}
+
+.pdf-button {
+  margin-inline-start: auto;
 }
 
 .primary-button:disabled,
@@ -145,14 +181,111 @@ button {
   opacity: 0.48;
 }
 
-.settings-button {
-  border: 0;
-  color: #4338ca;
-  background: transparent;
-  font-size: 13px;
+.token-usage {
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid #e3e7ef;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.token-usage-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.token-usage-heading h2,
+.token-usage-heading h3,
+.token-metrics dd {
+  margin: 0;
+}
+
+.token-usage-heading h2 {
+  font-size: 12px;
+}
+
+.token-usage-heading h3 {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.token-usage-heading span {
+  flex: none;
+}
+
+.token-usage-heading span,
+.token-metrics dt,
+.token-metrics small,
+.token-usage p {
+  color: #667085;
+}
+
+.token-usage p {
+  margin: 4px 0 0;
+}
+
+.token-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 5px 0 0;
+}
+
+.token-metrics > div {
+  min-width: 0;
+}
+
+.token-metrics dd {
+  margin-top: 1px;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
+.token-metrics small {
+  display: block;
+  white-space: normal;
+  word-break: keep-all;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  overflow-wrap: anywhere;
+}
+
+.token-usage summary {
+  margin-top: 2px;
+  padding-block: 4px;
+  width: fit-content;
+  color: #4338ca;
+  cursor: pointer;
+}
+
+.token-providers {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token-providers li {
+  padding-top: 6px;
+  border-top: 1px solid #e3e7ef;
+}
+
+.settings-button {
+  flex: 0 0 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  color: #515b70;
+  background: transparent;
+}
+
+.token-usage summary:focus-visible,
 .settings-button:focus-visible,
 .primary-button:focus-visible,
 .secondary-button:focus-visible {

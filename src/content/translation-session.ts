@@ -1,5 +1,6 @@
 import type {
   CancelSessionMessage,
+  ContentTranslationOptions,
   PageTranslationFailureCode,
   PageTranslationFailureDetails,
   PageTranslationStatus,
@@ -9,19 +10,20 @@ import type {
 import { buildTranslationBatches, mapWithConcurrency } from '../translation/batching';
 import type { TranslationBlock } from '../translation/types';
 import { detectMainContentAsync } from './main-content';
+import { PageChangeMonitor, type PageChanges } from './page-changes';
+import type { PageNavigation } from './page-lifecycle';
 import {
   applyTranslations,
   collectPageSourcesAsync,
   collectSelectionSourcesAsync,
+  currentRecordValue,
+  recordCanTranslate,
   restoreOriginals,
   type CollectedPageSources,
   type SourceRecord,
 } from './source-collector';
 
-export interface TranslationSessionOptions {
-  batchCharacterLimit: number;
-  concurrency: number;
-}
+export type TranslationSessionOptions = ContentTranslationOptions;
 
 const IDLE_STATUS: PageTranslationStatus = {
   state: 'idle',
@@ -29,7 +31,7 @@ const IDLE_STATUS: PageTranslationStatus = {
   translated: 0,
   failed: 0,
   failureDetails: {},
-  message: '尚未开始翻译。',
+  message: '',
 };
 
 const FAILURE_LABELS: Record<PageTranslationFailureCode, string> = {
@@ -108,6 +110,13 @@ function createSessionId(): string {
   ).join('');
 }
 
+function blockShape(block: TranslationBlock): string {
+  return JSON.stringify([block.context, block.segments.map(({ text }) => text)]);
+}
+
+const MAX_REUSABLE_BLOCKS = 64;
+const MAX_REUSABLE_BLOCK_CHARACTERS = 16_000;
+
 export class PageTranslationSession {
   private status: PageTranslationStatus = { ...IDLE_STATUS };
   private root: HTMLElement | undefined;
@@ -119,23 +128,50 @@ export class PageTranslationSession {
   private scope: 'page' | 'selection' | undefined;
   private lastOptions: TranslationSessionOptions | undefined;
   private readonly translations = new Map<string, string>();
+  private readonly processedSegmentIds = new Set<string>();
+  private readonly segmentFailures = new Map<string, PageTranslationFailureCode>();
+  private readonly staleRecordIds = new Set<string>();
+  private known = new WeakMap<Node, Map<string, SourceRecord>>();
+  private changes: PageChangeMonitor | undefined;
+  private readonly reusableBlocks = new Map<string, string[]>();
+  private readonly prunedBlocks = new WeakSet<TranslationBlock>();
+  private incrementalWork = false;
 
   constructor(
     private readonly document: Document,
     private readonly onStatusChange: (status: PageTranslationStatus) => void = () => undefined,
+    private readonly checkRoute: () => void = () => undefined,
   ) {}
 
   getStatus(): PageTranslationStatus {
-    return { ...this.status, failureDetails: { ...this.status.failureDetails } };
+    return {
+      ...this.status,
+      failureDetails: { ...this.status.failureDetails },
+      ...(this.changes ? { watchingChanges: true } : {}),
+    };
   }
 
   private setStatus(status: PageTranslationStatus): void {
     this.status = status;
     this.onStatusChange(this.getStatus());
+    if (status.state !== 'scanning' && status.state !== 'translating') this.changes?.wake();
   }
 
   start(options: TranslationSessionOptions): void {
     if (this.scope === 'selection') this.restore();
+    if (
+      this.scope === 'page' &&
+      !this.changes &&
+      this.status.state === 'stopped' &&
+      options.dynamicTranslationEnabled &&
+      this.root?.isConnected
+    ) {
+      this.lastOptions = options;
+      const watcher = this.watch(this.root);
+      this.interruptPageWork();
+      watcher.rescan();
+      return;
+    }
     this.startRun(options);
   }
 
@@ -172,6 +208,7 @@ export class PageTranslationSession {
     }
 
     this.scope = selectionRange ? 'selection' : 'page';
+    this.unwatch();
     this.lastOptions = options;
     const expectedGeneration = this.generation + 1;
     void this.run(options, selectionRange).catch(() => {
@@ -185,7 +222,9 @@ export class PageTranslationSession {
   }
 
   stop(): PageTranslationStatus {
-    if (this.status.state !== 'scanning' && this.status.state !== 'translating') {
+    const wasWatching = Boolean(this.changes);
+    this.unwatch();
+    if (!wasWatching && this.status.state !== 'scanning' && this.status.state !== 'translating') {
       return this.getStatus();
     }
 
@@ -208,6 +247,7 @@ export class PageTranslationSession {
   }
 
   invalidateForNavigation(): PageTranslationStatus {
+    this.unwatch();
     if (
       this.status.state === 'idle' ||
       (this.status.state === 'stopped' && this.records.length === 0 && !this.sessionId)
@@ -222,7 +262,7 @@ export class PageTranslationSession {
     this.records = [];
     this.restoreHistory = [];
     this.blocks = [];
-    this.translations.clear();
+    this.clearTracking();
     this.sessionId = '';
     this.scope = undefined;
     this.setStatus({
@@ -234,6 +274,7 @@ export class PageTranslationSession {
   }
 
   restore(): PageTranslationStatus {
+    this.unwatch();
     const cancelledSessionId = this.sessionId;
     this.generation += 1;
     if (cancelledSessionId) this.cancelBackgroundSession(cancelledSessionId);
@@ -247,7 +288,7 @@ export class PageTranslationSession {
     this.records = [];
     this.restoreHistory = [];
     this.blocks = [];
-    this.translations.clear();
+    this.clearTracking();
     this.sessionId = '';
     this.scope = undefined;
     this.setStatus({ ...IDLE_STATUS, message: '已恢复本次会话修改的原文。' });
@@ -305,6 +346,252 @@ export class PageTranslationSession {
     void chrome.runtime.sendMessage(message).catch(() => undefined);
   }
 
+  private clearTracking(): void {
+    this.known = new WeakMap();
+    this.translations.clear();
+    this.processedSegmentIds.clear();
+    this.segmentFailures.clear();
+    this.staleRecordIds.clear();
+  }
+
+  private remember(records: SourceRecord[]): void {
+    for (const record of records) {
+      const fields = this.known.get(record.target) ?? new Map<string, SourceRecord>();
+      fields.set(record.attribute ?? '', record);
+      this.known.set(record.target, fields);
+    }
+  }
+
+  private isKnown = (target: Node, value: string | null, field = ''): boolean => {
+    const record = this.known.get(target)?.get(field);
+    return !!record && value === (record.appliedValue ?? record.originalValue);
+  };
+
+  private saveReusableBlock(block: TranslationBlock): void {
+    if (!this.changes || this.prunedBlocks.has(block)) return;
+    const values: string[] = [];
+    for (const { id } of block.segments) {
+      const text = this.translations.get(id);
+      if (text === undefined) return;
+      values.push(text);
+    }
+    const key = blockShape(block);
+    if (
+      key.length + values.reduce((n, value) => n + value.length, 0) >
+      MAX_REUSABLE_BLOCK_CHARACTERS
+    )
+      return;
+    this.reusableBlocks.delete(key);
+    this.reusableBlocks.set(key, values);
+    if (this.reusableBlocks.size > MAX_REUSABLE_BLOCKS)
+      this.reusableBlocks.delete(this.reusableBlocks.keys().next().value!);
+  }
+
+  private reuseBlock(block: TranslationBlock): boolean {
+    const key = blockShape(block);
+    const values = this.reusableBlocks.get(key);
+    if (!values) return false;
+    this.reusableBlocks.delete(key);
+    this.reusableBlocks.set(key, values);
+    block.segments.forEach(({ id }, index) => this.translations.set(id, values[index]!));
+    return true;
+  }
+
+  private retainRecords(keep: (record: SourceRecord) => boolean): void {
+    const removed = new Set<string>();
+    this.records = this.records.filter((record) => {
+      if (keep(record)) return true;
+      this.known.get(record.target)?.delete(record.attribute ?? '');
+      this.staleRecordIds.delete(record.id);
+      for (const { id } of record.segments) {
+        removed.add(id);
+        this.segmentFailures.delete(id);
+        this.processedSegmentIds.delete(id);
+      }
+      return false;
+    });
+    if (removed.size)
+      this.blocks = this.blocks.flatMap((block) => {
+        const segments = block.segments.filter(({ id }) => !removed.has(id));
+        if (segments.length === block.segments.length) return [block];
+        this.saveReusableBlock(block);
+        if (!segments.length) return [];
+        const remaining = { ...block, segments };
+        this.prunedBlocks.add(remaining);
+        return [remaining];
+      });
+    for (const id of removed) this.translations.delete(id);
+  }
+
+  private watch(root: HTMLElement): PageChangeMonitor {
+    this.remember(this.records);
+    this.changes = new PageChangeMonitor(this.document, root, {
+      checkRoute: this.checkRoute,
+      isBusy: () => this.status.state === 'translating' || this.status.state === 'scanning',
+      isKnown: this.isKnown,
+      rebindNode: (previous, replacement) => {
+        const fields = this.known.get(previous);
+        if (!fields || !(replacement instanceof HTMLElement || replacement instanceof Text)) return;
+        for (const [field, record] of fields) {
+          if (
+            record.appliedValue === undefined ||
+            currentRecordValue({ ...record, target: replacement }) !== record.appliedValue
+          )
+            continue;
+          record.target = replacement;
+          const updated = this.known.get(replacement) ?? new Map<string, SourceRecord>();
+          updated.set(field, record);
+          this.known.set(replacement, updated);
+          fields.delete(field);
+        }
+      },
+      rootLost: () => {
+        this.root = undefined;
+        this.interruptPageWork();
+      },
+      scan: async (changes) => {
+        const watcher = this.changes;
+        try {
+          await this.scanChanges(changes);
+        } catch {
+          if (watcher && watcher === this.changes)
+            this.setStatus({ ...this.status, state: 'error', message: '未能读取新出现的正文。' });
+        }
+      },
+    });
+    return this.changes;
+  }
+
+  private unwatch(): void {
+    this.changes?.dispose();
+    this.changes = undefined;
+    this.reusableBlocks.clear();
+    this.incrementalWork = false;
+  }
+
+  handleNavigation(kind: PageNavigation): void {
+    if (kind === 'pagination' && this.changes) {
+      const rescan = this.incrementalWork;
+      this.interruptPageWork();
+      if (rescan) this.changes.rescan();
+    } else this.invalidateForNavigation();
+  }
+
+  private interruptPageWork(): void {
+    this.incrementalWork = false;
+    this.generation++;
+    if (this.sessionId) this.cancelBackgroundSession(this.sessionId);
+    this.sessionId = '';
+    this.retainRecords(
+      (r) =>
+        r.target.isConnected &&
+        r.appliedValue !== undefined &&
+        currentRecordValue(r) === r.appliedValue,
+    );
+    const count = this.records.length;
+    this.setStatus({
+      ...IDLE_STATUS,
+      state: 'completed',
+      total: count,
+      translated: count,
+      message: '等待新正文…',
+    });
+  }
+
+  private async scanChanges({ regions, findRoot }: PageChanges): Promise<void> {
+    const watcher = this.changes;
+    const options = this.lastOptions;
+    const generation = this.generation;
+    const current = () => watcher === this.changes && generation === this.generation;
+    if (!watcher || !options || !current()) return;
+    let root = this.root;
+    if (findRoot || !root?.isConnected) {
+      const replacement =
+        watcher.replacementRoot() ??
+        (await detectMainContentAsync(this.document, { shouldContinue: current }))?.root;
+      this.checkRoute();
+      if (!current() || !replacement) return;
+      root = this.root = replacement;
+      watcher.bind(root);
+      regions = [root];
+    }
+    const countBefore = this.records.length;
+    let replay = false;
+    this.retainRecords((record) => {
+      if (!record.target.isConnected) return false;
+      const value = currentRecordValue(record);
+      if (record.appliedValue !== undefined && value === record.appliedValue) return true;
+      if (!root.contains(record.target) || value !== record.originalValue) return false;
+      if (record.appliedValue === undefined && this.staleRecordIds.has(record.id)) return false;
+      if (record.appliedValue !== undefined) {
+        delete record.appliedValue;
+        replay = true;
+      }
+      return true;
+    });
+    if (replay || countBefore !== this.records.length)
+      applyTranslations(root, this.records, this.translations);
+    const id = createSessionId();
+    const added = await collectPageSourcesAsync(root, id, 50, {
+      regions,
+      shouldContinue: current,
+      include: (target, value, field) => !this.isKnown(target, value, field),
+    });
+    this.checkRoute();
+    if (!current()) {
+      if (this.changes === watcher) watcher.rescan();
+      return;
+    }
+    const live = added.records.filter((record) => recordCanTranslate(root, record));
+    const ids = new Set(live.flatMap((r) => r.segments.map((s) => s.id)));
+    const blocks = added.blocks.flatMap((block) => {
+      const segments = block.segments.filter((s) => ids.has(s.id));
+      return segments.length ? [{ ...block, segments }] : [];
+    });
+    if (!blocks.length && countBefore === this.records.length && !replay) return;
+    this.records.push(...live);
+    this.blocks.push(...blocks);
+    this.remember(live);
+    const missing = blocks.filter((block) => !this.reuseBlock(block));
+    if (missing.length < blocks.length) applyTranslations(root, live, this.translations);
+    const translated = this.records.filter((r) => r.appliedValue !== undefined).length;
+    const failureDetails = buildFailureDetails(
+      this.records,
+      this.translations,
+      this.processedSegmentIds,
+      this.segmentFailures,
+      this.staleRecordIds,
+      false,
+    );
+    this.setStatus({
+      ...this.status,
+      total: this.records.length,
+      translated,
+      failed: failureCount(failureDetails),
+      failureDetails,
+      state: missing.length ? 'translating' : 'completed',
+      message: missing.length
+        ? '正在翻译新出现的正文…'
+        : `翻译完成：成功 ${translated}，失败 ${failureCount(failureDetails)}。`,
+    });
+    if (!missing.length || !current()) return;
+    this.sessionId = id;
+    const work = ++this.generation;
+    this.incrementalWork = true;
+    void this.translateBlocks(missing, options, work)
+      .catch(() => {
+        if (this.generation === work)
+          this.setStatus({
+            ...this.status,
+            state: 'error',
+            message: '新增正文翻译失败，已完成的译文保持不变。',
+          });
+      })
+      .finally(() => {
+        if (this.generation === work) this.incrementalWork = false;
+      });
+  }
+
   private async run(options: TranslationSessionOptions, selectionRange?: Range): Promise<void> {
     this.generation += 1;
     const generation = this.generation;
@@ -313,7 +600,7 @@ export class PageTranslationSession {
     this.root = undefined;
     this.records = [];
     this.blocks = [];
-    this.translations.clear();
+    this.clearTracking();
     const baseStatus: PageTranslationStatus = {
       ...IDLE_STATUS,
       total: this.restoreHistory.length,
@@ -360,7 +647,11 @@ export class PageTranslationSession {
       }
 
       root = detection.root;
-      collected = await collectPageSourcesAsync(root, this.sessionId);
+      this.root = root;
+      if (options.dynamicTranslationEnabled) this.watch(root);
+      collected = await collectPageSourcesAsync(root, this.sessionId, 50, {
+        shouldContinue: () => generation === this.generation,
+      });
     }
     if (generation !== this.generation) return;
     if (collected.records.length === 0) {
@@ -375,6 +666,7 @@ export class PageTranslationSession {
     this.root = root;
     this.records = collected.records;
     this.blocks = collected.blocks;
+    if (this.changes) this.remember(collected.records);
     this.setStatus({
       state: 'translating',
       total: this.restoreHistory.length + collected.records.length,
@@ -394,9 +686,19 @@ export class PageTranslationSession {
     const batches = buildTranslationBatches(sourceBlocks, options.batchCharacterLimit);
 
     let lastError = '';
-    const processedSegmentIds = new Set<string>();
-    const segmentFailures = new Map<string, PageTranslationFailureCode>();
-    const staleRecordIds = new Set<string>();
+    const { processedSegmentIds, segmentFailures, staleRecordIds } = this;
+    const sources = new Map<string, SourceRecord>();
+    if (this.changes || staleRecordIds.size) {
+      for (const record of this.records)
+        for (const segment of record.segments) sources.set(segment.id, record);
+    }
+    for (const block of sourceBlocks)
+      for (const { id } of block.segments) {
+        processedSegmentIds.delete(id);
+        segmentFailures.delete(id);
+        const source = sources.get(id);
+        if (source) staleRecordIds.delete(source.id);
+      }
 
     const commitBatch = (blocks: TranslationBlock[], response: TranslateBatchResponse): void => {
       if (!this.root) return;
@@ -442,7 +744,21 @@ export class PageTranslationSession {
     };
 
     await mapWithConcurrency(batches, options.concurrency, async (blocks, batchIndex) => {
+      this.checkRoute();
       if (generation !== this.generation || !this.root) return;
+      if (this.changes) {
+        const root = this.root;
+        blocks = blocks.flatMap((block) => {
+          const segments = block.segments.filter(({ id }) => {
+            const source = sources.get(id);
+            if (source && recordCanTranslate(root, source)) return true;
+            if (source) staleRecordIds.add(source.id);
+            return false;
+          });
+          return segments.length ? [{ ...block, segments }] : [];
+        });
+        if (!blocks.length) return;
+      }
 
       const message: TranslateBatchMessage = {
         version: 1,
@@ -466,6 +782,7 @@ export class PageTranslationSession {
         };
       }
 
+      this.checkRoute();
       if (generation !== this.generation || !this.root) return;
       commitBatch(blocks, response);
     });

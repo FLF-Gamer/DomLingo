@@ -66,6 +66,28 @@ describe('translation batching', () => {
     ).toBe(true);
   });
 
+  it.each([
+    [17, 24, 17],
+    [1_000_000, 5, 5],
+    [0, 5, 1],
+    [70, 0, 0],
+  ])(
+    'uses %i requested workers for %i batches with a peak of %i',
+    async (requested, count, expectedPeak) => {
+      let active = 0;
+      let peak = 0;
+      const input = Array.from({ length: count }, (_, i) => i);
+      const result = await mapWithConcurrency(input, requested, async (item) => {
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return item;
+      });
+      expect(peak).toBe(expectedPeak);
+      expect(result).toEqual(input);
+    },
+  );
+
   it('limits the number of response IDs even when source fragments are short', () => {
     const fragmented: TranslationBlock = {
       id: 'fragmented-block',

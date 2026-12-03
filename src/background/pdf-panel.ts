@@ -3,6 +3,7 @@ import { PdfSelectionTranslation } from '../pdf/selection-translation';
 import type { CancelSessionMessage, TranslateBatchMessage } from '../messaging/protocol';
 
 interface PdfPanelDependencies {
+  getConcurrency?: () => Promise<number>;
   send(tabId: number, message: TranslateBatchMessage | CancelSessionMessage): Promise<unknown>;
   publish(tabId: number, state: PdfPanelState | null): void;
   storage: Pick<typeof chrome.storage.session, 'get' | 'set' | 'remove'>;
@@ -57,6 +58,7 @@ export class PdfPanelSessions {
         if (this.entries.get(tabId) === entry)
           this.update(tabId, entry, { ...entry.state, ...state });
       },
+      this.dependencies.getConcurrency,
     );
     void entry.translation.translate(entry.state.sourceText);
   }

@@ -4,11 +4,18 @@ import {
   isContextExcludedElement,
   isElementVisible,
   isExcludedElement,
+  MAX_CONTEXT_CHARACTERS,
   normalizeContext,
   SEMANTIC_BLOCK_SELECTOR,
 } from './content-rules';
 
 type SupportedAttribute = 'placeholder' | 'alt' | 'title' | 'aria-label' | 'value';
+export type ScanRegion = HTMLElement | Text;
+interface PageScanOptions {
+  regions?: ScanRegion[];
+  include?: (target: ScanRegion, value: string, attribute?: SupportedAttribute) => boolean;
+  shouldContinue?: () => boolean;
+}
 const MAX_SEGMENT_CHARACTERS = 1_600;
 
 export interface SourceRecord {
@@ -97,16 +104,17 @@ function nearestSemanticBlock(element: HTMLElement, root: HTMLElement): HTMLElem
 
 function contextForBlock(block: HTMLElement): string {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  const values: string[] = [];
+  let context = '';
 
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = (node as Text).parentElement;
     if (!parent || isContextExcludedElement(parent) || !isElementVisible(parent)) continue;
-    const value = node.nodeValue?.trim();
-    if (value) values.push(value);
+    const value = normalizeContext(node.nodeValue ?? '');
+    if (value) context = (context ? context + ' ' + value : value).slice(0, MAX_CONTEXT_CHARACTERS);
+    if (context.length === MAX_CONTEXT_CHARACTERS) break;
   }
 
-  return normalizeContext(values.join(' '));
+  return context;
 }
 
 function addRecord(
@@ -227,49 +235,78 @@ export async function collectPageSourcesAsync(
   root: HTMLElement,
   sessionId: string,
   yieldEvery = 50,
+  options: PageScanOptions = {},
 ): Promise<CollectedPageSources> {
   const safeYieldEvery = Number.isFinite(yieldEvery) ? Math.max(1, Math.floor(yieldEvery)) : 50;
   const records: SourceRecord[] = [];
   const blockIds = new Map<HTMLElement, string>();
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let scanned = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const textNode = node as Text;
+  const addText = (textNode: Text) => {
     const parent = textNode.parentElement;
     const value = textNode.nodeValue ?? '';
-    if (parent && !isExcludedElement(parent) && isElementVisible(parent)) {
+    if (
+      parent &&
+      (!options.include || options.include(textNode, value)) &&
+      !isExcludedElement(parent) &&
+      isElementVisible(parent)
+    ) {
       addRecord(records, blockIds, sessionId, 'text-node', value, textNode, root);
     }
-    scanned += 1;
-    if (scanned % safeYieldEvery === 0) await yieldToMainThread(root.ownerDocument);
-  }
-
-  const elements = [root, ...root.querySelectorAll<HTMLElement>('*')];
-  for (let index = 0; index < elements.length; index += 1) {
-    const element = elements[index];
-    if (element && !isExcludedElement(element) && isElementVisible(element)) {
-      const attributes: Array<[SourceKind, SupportedAttribute, string | null]> = [
-        ['placeholder', 'placeholder', element.getAttribute('placeholder')],
-        ['alt', 'alt', element.getAttribute('alt')],
-        ['title', 'title', element.getAttribute('title')],
-        ['aria-label', 'aria-label', element.getAttribute('aria-label')],
-      ];
-      if (
-        element instanceof HTMLInputElement &&
-        ['button', 'submit', 'reset'].includes(element.type)
-      ) {
-        attributes.push(['input-value', 'value', element.value]);
-      }
-      for (const [kind, attribute, value] of attributes) {
-        if (value !== null) {
-          addRecord(records, blockIds, sessionId, kind, value, element, root, attribute);
-        }
+  };
+  for (const region of options.regions ?? [root]) {
+    if (!root.contains(region)) continue;
+    if (region instanceof Text) {
+      addText(region);
+      continue;
+    }
+    const walker = root.ownerDocument.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      addText(node as Text);
+      if (++scanned % safeYieldEvery === 0) {
+        await yieldToMainThread(root.ownerDocument);
+        if (options.shouldContinue?.() === false) return { records: [], blocks: [] };
       }
     }
-    if ((index + 1) % safeYieldEvery === 0) await yieldToMainThread(root.ownerDocument);
+    const elements = [
+      region,
+      ...region.querySelectorAll<HTMLElement>('[placeholder],[alt],[title],[aria-label],input'),
+    ];
+    for (const element of elements) {
+      if (!isExcludedElement(element) && isElementVisible(element)) {
+        const attributes: Array<[SourceKind, SupportedAttribute, string | null]> = [
+          ['placeholder', 'placeholder', element.getAttribute('placeholder')],
+          ['alt', 'alt', element.getAttribute('alt')],
+          ['title', 'title', element.getAttribute('title')],
+          ['aria-label', 'aria-label', element.getAttribute('aria-label')],
+        ];
+        if (
+          element instanceof HTMLInputElement &&
+          ['button', 'submit', 'reset'].includes(element.type)
+        ) {
+          attributes.push(['input-value', 'value', element.value]);
+        }
+        for (const [kind, attribute, value] of attributes) {
+          if (value !== null && (!options.include || options.include(element, value, attribute))) {
+            addRecord(records, blockIds, sessionId, kind, value, element, root, attribute);
+          }
+        }
+      }
+      if (++scanned % safeYieldEvery === 0) {
+        await yieldToMainThread(root.ownerDocument);
+        if (options.shouldContinue?.() === false) return { records: [], blocks: [] };
+      }
+    }
   }
 
-  return buildCollectedPageSources(root, records);
+  const blockById = new Map<string, TranslationBlock>();
+  for (const record of records) {
+    appendToBlock(root, record, blockById, false);
+    if (++scanned % safeYieldEvery === 0) {
+      await yieldToMainThread(root.ownerDocument);
+      if (options.shouldContinue?.() === false) return { records: [], blocks: [] };
+    }
+  }
+  return { records, blocks: [...blockById.values()] };
 }
 
 export async function collectSelectionSourcesAsync(
@@ -342,31 +379,48 @@ function buildCollectedPageSources(
   selectedOnly = false,
 ): CollectedPageSources {
   const blockById = new Map<string, TranslationBlock>();
-  for (const record of records) {
-    let block = blockById.get(record.blockId);
-    if (!block) {
-      const element = record.target instanceof Text ? record.target.parentElement : record.target;
-      const semanticBlock = element ? nearestSemanticBlock(element, root) : root;
-      block = {
-        id: record.blockId,
-        context: selectedOnly ? '' : contextForBlock(semanticBlock),
-        segments: [],
-      };
-      blockById.set(record.blockId, block);
-    }
-    if (selectedOnly) block.context = normalizeContext(`${block.context} ${record.sourceText}`);
-    block.segments.push(...record.segments);
-  }
-
+  for (const record of records) appendToBlock(root, record, blockById, selectedOnly);
   return { records, blocks: [...blockById.values()] };
 }
 
-function currentRecordValue(record: SourceRecord): string | undefined {
+function appendToBlock(
+  root: HTMLElement,
+  record: SourceRecord,
+  blockById: Map<string, TranslationBlock>,
+  selectedOnly: boolean,
+): void {
+  let block = blockById.get(record.blockId);
+  if (!block) {
+    const element = record.target instanceof Text ? record.target.parentElement : record.target;
+    const semanticBlock = element ? nearestSemanticBlock(element, root) : root;
+    block = {
+      id: record.blockId,
+      context: selectedOnly ? '' : contextForBlock(semanticBlock),
+      segments: [],
+    };
+    blockById.set(record.blockId, block);
+  }
+  if (selectedOnly) block.context = normalizeContext(`${block.context} ${record.sourceText}`);
+  block.segments.push(...record.segments);
+}
+
+export function currentRecordValue(record: SourceRecord): string | undefined {
   if (record.target instanceof Text) return record.target.nodeValue ?? '';
   if (record.attribute === 'value' && record.target instanceof HTMLInputElement) {
     return record.target.value;
   }
   return record.attribute ? (record.target.getAttribute(record.attribute) ?? undefined) : undefined;
+}
+
+export function recordCanTranslate(root: HTMLElement, record: SourceRecord): boolean {
+  const element = record.target instanceof Text ? record.target.parentElement : record.target;
+  return (
+    !!element &&
+    isRecordInRoot(record, root) &&
+    currentRecordValue(record) === record.originalValue &&
+    !isExcludedElement(element) &&
+    isElementVisible(element)
+  );
 }
 
 function writeRecordValue(record: SourceRecord, value: string): void {
@@ -415,10 +469,7 @@ export function applyTranslations(
     );
     if (translatedByRecord.some((parts) => parts.some((part) => part === undefined))) continue;
 
-    const staleRecords = pending.filter(
-      (record) =>
-        !isRecordInRoot(record, root) || currentRecordValue(record) !== record.originalValue,
-    );
+    const staleRecords = pending.filter((record) => !recordCanTranslate(root, record));
     if (staleRecords.length > 0) {
       summary.stale += staleRecords.length;
       summary.staleRecordIds.push(...staleRecords.map((record) => record.id));
