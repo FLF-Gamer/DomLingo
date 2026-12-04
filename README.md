@@ -10,9 +10,19 @@ DomLingo 是一款开源 AI 翻译软件，用你自己配置的模型，把英�
 
 ## 效果演示
 
-![在 Claude Code 官网上选中一段英文、右键翻译，只有该段变为中文](docs/images/claude-code-selection-demo.gif)
+### 选区翻译
 
-动图演示的是 [Claude Code 官网](https://claude.com/product/claude-code)上的实际操作，等待时间已压缩；翻译速度取决于所选模型。
+选中一段英文，右键点 **DomLingo：AI 翻译**。只有这一段变成中文，上下文保留原文。
+
+![在 Hugging Face 文档中拖选一段英文，打开右键菜单翻译，前后两段仍为英文](docs/images/hugging-face-selection-translation.gif)
+
+### 整页翻译
+
+打开插件，点 **翻译当前页面**。标题和正文在原处变成中文，向下滚动就能接着读。
+
+![在 DomLingo 弹窗中点击翻译当前页面，Hugging Face 文档的标题、段落和列表原位变成中文](docs/images/hugging-face-page-translation.gif)
+
+演示页面：[Hugging Face Hub 文档](https://huggingface.co/docs/hub/index)。动图使用固定示例译文，等待时间已压缩。
 
 ## 使用指南
 
